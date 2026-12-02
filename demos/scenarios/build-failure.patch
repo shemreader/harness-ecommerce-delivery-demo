@@ -1,0 +1,13 @@
+diff --git a/app/pricing.py b/app/pricing.py
+index 9c829ae..f708802 100644
+--- a/app/pricing.py
++++ b/app/pricing.py
+@@ -58,7 +58,7 @@ def discount_for(subtotal_cents: int, promo_code: str | None) -> Discount:
+         amount += percent_of(subtotal_cents, promo)
+         reasons.append(f"promo {promo_code.strip().upper()} ({promo}% off)")
+ 
+-    if subtotal_cents >= BULK_THRESHOLD_CENTS:
++    if subtotal_cents > BULK_THRESHOLD_CENTS:
+         amount += percent_of(subtotal_cents, BULK_PERCENT)
+         reasons.append(f"bulk ({BULK_PERCENT}% off orders of $100.00 or more)")
+ 
