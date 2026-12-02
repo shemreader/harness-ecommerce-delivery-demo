@@ -1,6 +1,6 @@
 # CLAUDE.md: ecommerce-api demo guardrails
 
-Source of truth: `../harness-ecommerce-demo-implementation-plan.md` (one folder up).
+Source of truth: the implementation plan kept outside this repository (demo/harness-ecommerce-demo-implementation-plan.md).
 
 ## Commands
 
