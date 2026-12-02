@@ -65,9 +65,10 @@ project `shemer_test` (org `default`).
 |---|---|
 | `a8dbfb3` | Clean baseline on `main` |
 | `e01c7fa` | Scenario patches |
-| (next) | Manifest check fix |
+| `aa2ba2f` | Manifest check fix (probe paths anchored to end of line) |
+| `73d33d3` | Runbook, docs, pipeline draft and status |
 
-Nothing has been pushed.
+Nothing has been pushed. Hashes are local to this machine.
 
 ## Items needing a Harness administrator or your decision
 
