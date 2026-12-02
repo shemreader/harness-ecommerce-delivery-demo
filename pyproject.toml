@@ -1,0 +1,26 @@
+[project]
+name = "ecommerce-api"
+version = "1.0.0"
+description = "Deterministic FastAPI demo service for the Harness CI/CD, STO and Worker Agent demo"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+# Quality gate. Keep at 80. Worker Agents must not lower this value.
+fail_under = 80
+show_missing = true

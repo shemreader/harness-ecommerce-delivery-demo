@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+semgrep.sarif
+.env
+.env.local
+kubeconfig*
+*.kubeconfig

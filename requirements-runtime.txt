@@ -1,0 +1,4 @@
+# Runtime-only dependencies copied into the container image.
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4

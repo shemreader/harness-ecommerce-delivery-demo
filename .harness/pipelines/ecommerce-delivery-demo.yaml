@@ -1,0 +1,71 @@
+# DRAFT. Not yet validated in the Harness tenant.
+# Contains only the CI stages whose step types are confirmed by the tenant's pipeline schema.
+# Pending (see docs/IMPLEMENTATION-REPORT.md): Security_Scan (STO step schema),
+# Deploy_Staging, Production_Approval and Deploy_Production_Sim.
+pipeline:
+  name: Ecommerce Delivery Demo
+  identifier: ecommerce_delivery_demo
+  projectIdentifier: shemer_test
+  orgIdentifier: default
+  description: End-to-end CI, STO security gates, Kubernetes CD, human approval, and Worker Agent remediation demo.
+  properties:
+    ci:
+      codebase:
+        connectorRef: shemer_github
+        repoName: coderabbit-test
+        build: <+input>
+  stages:
+    - stage:
+        name: Build Test
+        identifier: Build_Test
+        description: Lint, unit and integration tests, and the 80% coverage gate.
+        type: CI
+        spec:
+          cloneCodebase: true
+          platform:
+            os: Linux
+            arch: Amd64
+          runtime:
+            type: Cloud
+            spec: {}
+          execution:
+            steps:
+              - step:
+                  type: Run
+                  name: Lint
+                  identifier: Lint
+                  spec:
+                    shell: Sh
+                    image: python:3.12-slim
+                    command: |-
+                      pip install --no-cache-dir -r requirements.txt
+                      ruff check .
+                      ruff format --check .
+              - step:
+                  type: Run
+                  name: Unit and Integration Tests
+                  identifier: Tests_Coverage
+                  spec:
+                    shell: Sh
+                    image: python:3.12-slim
+                    command: |-
+                      pip install --no-cache-dir -r requirements.txt
+                      pytest --cov=app --cov-report=term-missing --junitxml=report.xml
+                    reports:
+                      type: JUnit
+                      spec:
+                        paths:
+                          - report.xml
+              - step:
+                  type: BuildAndPushDockerRegistry
+                  name: Build and Push Image
+                  identifier: Build_and_Push
+                  spec:
+                    connectorRef: ahemer_ghcr
+                    repo: shemreader/ecommerce-api
+                    tags:
+                      - <+codebase.commitSha>
+                      - <+pipeline.sequenceId>
+                    dockerfile: Dockerfile
+                    context: .
+                    caching: true

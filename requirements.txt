@@ -1,0 +1,8 @@
+# Runtime and test dependencies. Pinned to the versions verified in the project venv.
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+httpx==0.29.0
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.6

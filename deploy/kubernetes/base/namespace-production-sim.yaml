@@ -1,0 +1,10 @@
+# Production SIMULATION namespace. This is not a business production namespace.
+# NOT part of the kustomize build. Applied once by scripts/install-demo-namespace.sh.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ecommerce-production-sim
+  labels:
+    app.kubernetes.io/part-of: harness-ecommerce-delivery-demo
+    demo.harness.io/environment: production-sim
+    demo.harness.io/simulation: "true"
