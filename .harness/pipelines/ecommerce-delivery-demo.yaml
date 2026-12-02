@@ -1,235 +1,295 @@
-# Harness pipeline-as-code (v0). Stored remotely in this repository.
-# Stages: Build_Test -> Security_Scan -> Build_and_Push -> Deploy_Staging
-#         -> Production_Approval -> Deploy_Production_Sim
-# Golden templates (project shemer_test) are used for security, deploy and approval.
-# The Python CI steps are local because the Golden CI template targets Node.js.
+# Ecommerce Delivery Demo. Same format as the ai_secure_delivery_demo pipeline in project shemer_test.
+# Stages: ci_build_test_secure -> deploy_staging -> approve_production -> deploy_prod_sim
+# The image is built once in ci_build_test_secure and promoted by tag (sequence ID) to both environments.
+# Human approval is required before production-sim. There is no AI auto-approval.
 pipeline:
+  id: ecommerce_delivery_demo
   name: Ecommerce Delivery Demo
-  identifier: ecommerce_delivery_demo
-  projectIdentifier: shemer_test
-  orgIdentifier: default
-  description: End-to-end CI, STO security gates, Kubernetes CD, human approval, and Worker Agent remediation demo.
-  properties:
-    ci:
-      codebase:
-        connectorRef: ecommerce_demo_git
-        repoName: harness-ecommerce-delivery-demo
-        build:
-          type: branch
-          spec:
-            branch: <+input>
+  description: "CI with lint, unit and integration tests, an AI autofix worker on test failure, Semgrep and Gitleaks security gates, image build and push to GHCR, Kubernetes deploy to staging, human approval, and deploy of the same image to the production-sim namespace."
+  tags:
+    demo: ci-cd-security-ai
+  inputs:
+    ref:
+      type: string
+      required: true
+      default: main
+      description: Branch or tag to check out
+  clone:
+    enabled: true
+    connector: ecommerce_demo_git
+    repo: harness-ecommerce-delivery-demo
+    ref: ${{ inputs.ref }}
   stages:
-    - stage:
-        name: Build Test
-        identifier: Build_Test
-        description: Lint, unit and integration tests, and the 80% coverage gate.
-        type: CI
-        spec:
-          cloneCodebase: true
-          infrastructure:
-            type: KubernetesDirect
-            spec:
-              connectorRef: k8s_cluster
-              namespace: harness-delegate-ng
-              serviceAccountName: shemer-delegate
-              automountServiceAccountToken: true
-              nodeSelector: {}
-              os: Linux
-          execution:
+    - id: ci_build_test_secure
+      name: CI Build Test Security
+      runtime:
+        kubernetes:
+          connector: k8s_cluster
+          namespace: shemer-dev
+      platform:
+        os: linux
+        arch: amd64
+      cache:
+        enabled: true
+        paths:
+          - .harness-cache/pip
+        key: <+pipeline.identifier>-python-pip-{{ checksum "requirements.txt" }}
+        policy: pull-push
+      steps:
+        - id: setupPython
+          name: Setup Python
+          template:
+            uses: setupPython@1.0.1
+        - id: installDependencies
+          name: Install Dependencies
+          run:
+            shell: bash
+            script: |-
+              export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
+              mkdir -p "$PIP_CACHE_DIR" reports
+              python3 -m pip install --upgrade pip
+              python3 -m pip install -r requirements.txt
+        - id: lint
+          name: Lint ruff
+          run:
+            shell: bash
+            script: |-
+              set -euo pipefail
+              python3 -m ruff check .
+              python3 -m ruff format --check .
+        - id: testInitial
+          name: Initial Test Run non-blocking
+          run:
+            shell: bash
+            script: |-
+              mkdir -p reports
+              set +e
+              python3 -m pytest --junitxml=reports/pytest-initial.xml > reports/pytest-initial.log 2>&1
+              echo $? > reports/initial_exit.txt
+              cat reports/pytest-initial.log
+              exit 0
+        - id: aiAutofixWorker
+          name: AI Autofix Worker runs only if initial tests failed
+          run:
+            shell: bash
+            env:
+              OPENAI_API_KEY: '<+secrets.getValue("openai_key")>'
+              OPENAI_MODEL: gpt-4o-mini
+            script: |-
+              set -uo pipefail
+              if [ "$(cat reports/initial_exit.txt)" = "0" ]; then
+                echo "Initial tests are green - autofix worker idle."
+                exit 0
+              fi
+              python3 - <<'PY'
+              import json, os, pathlib, subprocess, urllib.request
+              rep = pathlib.Path("reports")
+              log = (rep / "pytest-initial.log").read_text(errors="ignore")[-12000:]
+              files = subprocess.run(["git", "ls-files", "*.py"], capture_output=True, text=True).stdout.split()
+              src, total = [], 0
+              for f in files:
+                  if f.startswith("tests/") or "test_" in pathlib.Path(f).name:
+                      continue
+                  text = pathlib.Path(f).read_text(errors="ignore")
+                  if total + len(text) > 60000:
+                      break
+                  src.append(f"### FILE: {f}\n{text}")
+                  total += len(text)
+              prompt = ("The Python test suite fails. Fix the SOURCE code (never the tests) so the tests pass. "
+                        "Return ONLY a unified diff in git apply format, paths relative to the repo root.\n\n"
+                        "PYTEST LOG (tail):\n" + log + "\n\nSOURCE:\n" + "\n".join(src))
+              body = json.dumps({
+                  "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+                  "temperature": 0,
+                  "messages": [
+                      {"role": "system", "content": "You are an autonomous CI repair agent. Output only a valid unified diff."},
+                      {"role": "user", "content": prompt},
+                  ],
+              }).encode()
+              req = urllib.request.Request(
+                  "https://api.openai.com/v1/chat/completions", data=body,
+                  headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"], "Content-Type": "application/json"})
+              reply = json.load(urllib.request.urlopen(req, timeout=180))["choices"][0]["message"]["content"].strip()
+              reply = "\n".join(l for l in reply.splitlines() if not l.startswith("```"))
+              (rep / "autofix.patch").write_text(reply + "\n")
+              print("Autofix patch written to reports/autofix.patch")
+              PY
+              if git apply --whitespace=fix reports/autofix.patch; then
+                echo "AI patch applied to the workspace (not committed). Review before promotion."
+              else
+                echo "AI patch did not apply - final tests will decide."
+              fi
+        - id: testFinal
+          name: Final Test Run blocking
+          run-test:
+            shell: bash
+            script: |-
+              mkdir -p reports
+              python3 -m pytest --junitxml=reports/pytest.xml --cov=app --cov-report=term-missing
+            intelligence:
+              disabled: true
+        - id: sast_semgrep
+          name: SAST Semgrep
+          sto:
+            uses: semgrepStep
+            with:
+              mode: orchestration
+              configuration: default
+              type: repository
+              detection: auto
+              workspace: /harness
+              log_level: info
+              fail_on_severity: high
+        - id: secret_gitleaks
+          name: Secret Scan Gitleaks
+          sto:
+            uses: gitleaksStep
+            with:
+              mode: orchestration
+              configuration: default
+              type: repository
+              detection: auto
+              workspace: /harness
+              log_level: info
+        - id: build_push_ghcr
+          name: Build and Push to GHCR
+          build:
+            uses: buildAndPushToDocker
+            with:
+              connector: ahemer_ghcr
+              repo: shemreader/ecommerce-api
+              tags:
+                - <+pipeline.sequenceId>
+                - <+codebase.commitSha>
+        - group:
+            id: ci_failure_check_group
+            name: CI Failure Check
+            if: <+OnStageFailure>
             steps:
-              - step:
-                  type: Run
-                  name: Lint
-                  identifier: Lint
-                  spec:
-                    shell: Sh
-                    image: python:3.12-slim
-                    connectorRef: account.Docker_Hub_Public
-                    command: |-
-                      pip install --no-cache-dir -r requirements.txt
-                      ruff check .
-                      ruff format --check .
-              - step:
-                  type: Run
-                  name: Unit and Integration Tests
-                  identifier: Tests_Coverage
-                  spec:
-                    shell: Sh
-                    image: python:3.12-slim
-                    connectorRef: account.Docker_Hub_Public
-                    command: |-
-                      pip install --no-cache-dir -r requirements.txt
-                      pytest --cov=app --cov-report=term-missing --junitxml=report.xml
-                    reports:
-                      type: JUnit
-                      spec:
-                        paths:
-                          - report.xml
-    - stage:
-        name: Security Scan
-        identifier: Security_Scan
-        description: Secret detection and SAST. HIGH or CRITICAL findings block publication and deployment.
-        type: SecurityTests
-        spec:
-          cloneCodebase: true
-          infrastructure:
-            type: KubernetesDirect
-            spec:
-              connectorRef: k8s_cluster
-              namespace: harness-delegate-ng
-              serviceAccountName: shemer-delegate
-              automountServiceAccountToken: true
-              nodeSelector: {}
-              os: Linux
-          execution:
+              - id: ci_failure_check
+                name: CI Failure Check
+                template:
+                  uses: ca_ci_failure_check@1.0.0
+                  with:
+                    execution_id: <+pipeline.executionId>
+                    pipeline_id: <+pipeline.identifier>
+                    org_id: <+org.identifier>
+                    project_id: <+project.identifier>
+    - id: deploy_staging
+      name: Deploy to Staging
+      service:
+        items:
+          - ecommerce_api
+      environment:
+        items:
+          - id: demo_staging
+            deploy-to: k8s_staging
+      runtime:
+        kubernetes:
+          connector: k8s_cluster
+          namespace: ecommerce-staging
+      steps:
+        - id: k8sRollingDeployStep
+          name: Kubernetes Rolling Deploy
+          template:
+            uses: k8sRollingDeployStep
+        - id: smoke_staging
+          name: Smoke Test Staging
+          run:
+            shell: bash
+            script: |-
+              python3 - <<'PY'
+              import json, sys, urllib.request
+              base = "http://ecommerce-api"
+              def get(p):
+                  return urllib.request.urlopen(base + p, timeout=10).status
+              def post(p, body):
+                  req = urllib.request.Request(base + p, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+                  return urllib.request.urlopen(req, timeout=10).status
+              checks = {
+                  "health": get("/health"),
+                  "ready": get("/ready"),
+                  "products": get("/api/products"),
+                  "quote": post("/api/cart/quote", {"items": [{"sku": "MUG-CER-01", "quantity": 2}]}),
+              }
+              print(checks)
+              sys.exit(0 if all(v == 200 for v in checks.values()) else 1)
+              PY
+      rollback:
+        - group:
+            id: k8sRollingRollback
+            name: Kubernetes Rolling Rollback
             steps:
-              - step:
-                  type: Gitleaks
-                  name: Secret Detection
-                  identifier: secret_detection
-                  spec:
-                    mode: orchestration
-                    config: default
-                    target:
-                      type: repository
-                      detection: auto
-                    advanced:
-                      log:
-                        level: info
-                  timeout: 10m
-              - step:
-                  type: Semgrep
-                  name: SAST Scan
-                  identifier: sast_scan
-                  spec:
-                    mode: orchestration
-                    config: default
-                    target:
-                      type: repository
-                      detection: auto
-                    advanced:
-                      log:
-                        level: info
-                      fail_on_severity: high
-                  timeout: 10m
-    - stage:
-        name: Build and Push
-        identifier: Build_and_Push
-        description: Build the image once and push it with the commit SHA and the pipeline sequence ID as tags.
-        type: CI
-        spec:
-          cloneCodebase: true
-          infrastructure:
-            type: KubernetesDirect
-            spec:
-              connectorRef: k8s_cluster
-              namespace: harness-delegate-ng
-              serviceAccountName: shemer-delegate
-              automountServiceAccountToken: true
-              nodeSelector: {}
-              os: Linux
-          execution:
+              - id: k8sRollingRollbackStep
+                name: Kubernetes Rolling Rollback
+                template:
+                  uses: k8sRollingRollbackStep
+      on-failure:
+        errors: all
+        action: stage-rollback
+    - id: approve_production
+      name: Production Approval human gate
+      steps:
+        - id: approve_prod
+          name: Approve Production Simulation Deploy
+          approval:
+            uses: harness
+            with:
+              message: >-
+                Approve promotion of ecommerce-api to the production-sim namespace (simulation, not business production).
+                The same image that was deployed to staging will be promoted. Check the staging smoke test and the STO results first.
+              user-groups:
+                - _project_all_users
+              approvers-min-count: 1
+    - id: deploy_prod_sim
+      name: Deploy to Production Sim
+      service:
+        items:
+          - ecommerce_api
+      environment:
+        items:
+          - id: demo_production_sim
+            deploy-to: k8s_production_sim
+      runtime:
+        kubernetes:
+          connector: k8s_cluster
+          namespace: ecommerce-production-sim
+      steps:
+        - id: k8sRollingDeployStep
+          name: Kubernetes Rolling Deploy
+          template:
+            uses: k8sRollingDeployStep
+        - id: smoke_prod_sim
+          name: Smoke Test Production Sim
+          run:
+            shell: bash
+            script: |-
+              python3 - <<'PY'
+              import json, sys, urllib.request
+              base = "http://ecommerce-api"
+              def get(p):
+                  return urllib.request.urlopen(base + p, timeout=10).status
+              def post(p, body):
+                  req = urllib.request.Request(base + p, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+                  return urllib.request.urlopen(req, timeout=10).status
+              checks = {
+                  "health": get("/health"),
+                  "ready": get("/ready"),
+                  "products": get("/api/products"),
+                  "checkout": post("/api/checkout", {"items": [{"sku": "MUG-CER-01", "quantity": 1}], "promo_code": "DEMO10"}),
+              }
+              print(checks)
+              sys.exit(0 if all(v == 200 for v in checks.values()) else 1)
+              PY
+      rollback:
+        - group:
+            id: k8sRollingRollback
+            name: Kubernetes Rolling Rollback
             steps:
-              - step:
-                  type: BuildAndPushDockerRegistry
-                  name: Build and Push Image
-                  identifier: Build_and_Push_Image
-                  spec:
-                    connectorRef: ahemer_ghcr
-                    repo: shemreader/ecommerce-api
-                    tags:
-                      - <+pipeline.sequenceId>
-                      - <+codebase.commitSha>
-                    dockerfile: Dockerfile
-                    context: .
-                    caching: true
-    - stage:
-        name: Deploy Staging
-        identifier: Deploy_Staging
-        description: Rolling deploy of the built image to ecommerce-staging, then an HTTP health check.
-        template:
-          templateRef: Golden_K8s_Deploy_Template
-          versionLabel: v1
-          templateInputs:
-            type: Deployment
-            spec:
-              service:
-                serviceRef: ecommerce_api
-              environment:
-                environmentRef: demo_staging
-                infrastructureDefinitions:
-                  - identifier: k8s_staging
-              execution:
-                steps:
-                  - step:
-                      type: Http
-                      name: Health Check
-                      identifier: health_check
-                      spec:
-                        url: http://ecommerce-api.ecommerce-staging.svc.cluster.local/health
-                        method: GET
-                        headers: []
-                        assertion: <+httpResponseCode> == 200
-                        timeout: 30s
-                        inputVariables: []
-                        outputVariables: []
-    - stage:
-        name: Production Approval
-        identifier: Production_Approval
-        description: Human approval before promotion to the production-sim namespace.
-        template:
-          templateRef: Golden_Approval_Template
-          versionLabel: v1
-          templateInputs:
-            type: Approval
-            spec:
-              execution:
-                steps:
-                  - step:
-                      type: HarnessApproval
-                      name: Approve Deployment
-                      identifier: approve_deployment
-                      spec:
-                        approvalMessage: |-
-                          Approve promotion of ecommerce-api to demo production-sim (simulation, not business production).
-                          Service: ecommerce-api. Source commit and image tag are shown in the execution.
-                          Approving promotes the same image that was deployed to staging.
-                        includePipelineExecutionHistory: true
-                        isAutoRejectEnabled: false
-                        approvers:
-                          userGroups:
-                            - _project_all_users
-                          minimumCount: 1
-                          disallowPipelineExecutor: false
-                        approverInputs: []
-                      timeout: 1d
-    - stage:
-        name: Deploy Production Sim
-        identifier: Deploy_Production_Sim
-        description: Deploy the same image to ecommerce-production-sim. Simulation only.
-        template:
-          templateRef: Golden_K8s_Deploy_Template
-          versionLabel: v1
-          templateInputs:
-            type: Deployment
-            spec:
-              service:
-                serviceRef: ecommerce_api
-              environment:
-                environmentRef: demo_production_sim
-                infrastructureDefinitions:
-                  - identifier: k8s_production_sim
-              execution:
-                steps:
-                  - step:
-                      type: Http
-                      name: Health Check
-                      identifier: health_check
-                      spec:
-                        url: http://ecommerce-api.ecommerce-production-sim.svc.cluster.local/health
-                        method: GET
-                        headers: []
-                        assertion: <+httpResponseCode> == 200
-                        timeout: 30s
-                        inputVariables: []
-                        outputVariables: []
+              - id: k8sRollingRollbackStep
+                name: Kubernetes Rolling Rollback
+                template:
+                  uses: k8sRollingRollbackStep
+      on-failure:
+        errors: all
+        action: stage-rollback
