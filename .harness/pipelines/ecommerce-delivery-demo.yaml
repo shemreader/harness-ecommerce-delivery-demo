@@ -45,7 +45,7 @@ pipeline:
           name: Install Dependencies
           run:
             container:
-              image: python:3.13
+              image: python:3.12
             shell: bash
             script: |-
               export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
@@ -56,7 +56,7 @@ pipeline:
           name: Lint ruff
           run:
             container:
-              image: python:3.13
+              image: python:3.12
             shell: bash
             script: |-
               set -euo pipefail
@@ -68,7 +68,7 @@ pipeline:
           name: Initial Test Run non-blocking
           run:
             container:
-              image: python:3.13
+              image: python:3.12
             shell: bash
             script: |-
               mkdir -p reports
@@ -83,7 +83,7 @@ pipeline:
           name: AI Autofix Worker runs only if initial tests failed
           run:
             container:
-              image: python:3.13
+              image: python:3.12
             shell: bash
             env:
               OPENAI_API_KEY: '<+secrets.getValue("openai_key")>'
@@ -136,7 +136,7 @@ pipeline:
           name: Final Test Run blocking
           run-test:
             container:
-              image: python:3.13
+              image: python:3.12
             shell: bash
             script: |-
               mkdir -p reports
@@ -204,7 +204,7 @@ pipeline:
           name: Smoke Test Staging
           run:
             container:
-              image: python:3.13
+              image: python:3.12
             shell: bash
             script: |-
               python3 - <<'PY'
@@ -275,7 +275,7 @@ pipeline:
           name: Smoke Test Production Sim
           run:
             container:
-              image: python:3.13
+              image: python:3.12
             shell: bash
             script: |-
               python3 - <<'PY'
