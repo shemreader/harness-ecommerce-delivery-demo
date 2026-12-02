@@ -29,6 +29,8 @@ for overlay in staging production-sim; do
   done
 
   # Security and probe settings that must always be present.
+  # Extended regular expressions. Probe paths are anchored to end of line so that
+  # "path: /readyz" does not satisfy "path: /ready".
   checks=(
     "runAsNonRoot: true"
     "allowPrivilegeEscalation: false"
@@ -36,11 +38,11 @@ for overlay in staging production-sim; do
     "- ALL"
     "type: RuntimeDefault"
     "automountServiceAccountToken: false"
-    "path: /ready"
-    "path: /health"
+    "path: /ready[[:space:]]*$"
+    "path: /health[[:space:]]*$"
   )
   for check in "${checks[@]}"; do
-    if grep -qF -- "$check" "$rendered"; then
+    if grep -qE -- "$check" "$rendered"; then
       echo "   present: $check"
     else
       echo "   FAIL: missing: $check"
