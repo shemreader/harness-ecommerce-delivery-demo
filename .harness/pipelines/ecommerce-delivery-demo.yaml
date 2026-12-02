@@ -1,4 +1,5 @@
-# DRAFT. Not yet validated in the Harness tenant.
+# Accepted by the Harness tenant on 2026-12-02 (created inline in project shemer_test).
+# Not yet run. Remote (Git) storage is pending a pushed repo.
 # Contains only the CI stages whose step types are confirmed by the tenant's pipeline schema.
 # Pending (see docs/IMPLEMENTATION-REPORT.md): Security_Scan (STO step schema),
 # Deploy_Staging, Production_Approval and Deploy_Production_Sim.

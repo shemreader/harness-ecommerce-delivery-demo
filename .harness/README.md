@@ -6,7 +6,7 @@ its validation result is recorded there.
 
 | File | Status |
 |---|---|
-| `pipelines/ecommerce-delivery-demo.yaml` | Draft. CI stages only. Not yet validated in the tenant. |
+| `pipelines/ecommerce-delivery-demo.yaml` | Accepted by the tenant (created inline in `shemer_test`). CI stages only. Not yet run. |
 | Security_Scan, Deploy_Staging, approval and Deploy_Production_Sim stages | Pending. Needs tenant schema check and a pushed Git repo. |
 | services, environments, infrastructures, triggers, agents | Pending. |
 
