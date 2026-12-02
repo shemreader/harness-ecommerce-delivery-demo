@@ -6,9 +6,9 @@ its validation result is recorded there.
 
 | File | Status |
 |---|---|
-| `pipelines/ecommerce-delivery-demo.yaml` | Accepted by the tenant (created inline in `shemer_test`). CI stages only. Not yet run. |
-| Security_Scan, Deploy_Staging, approval and Deploy_Production_Sim stages | Pending. Needs tenant schema check and a pushed Git repo. |
-| services, environments, infrastructures, triggers, agents | Pending. |
+| `pipelines/ecommerce-delivery-demo.yaml` | v1 format, same as `ai_secure_delivery_demo`. Stored inline in `shemer_test` and marked valid by the tenant. Not yet run. |
+| Service `ecommerce_api`, environments, infrastructures | Created in `shemer_test`. |
+| Triggers, Autofix and Manifest Remediator agents | Pending. |
 
 ## Target
 
