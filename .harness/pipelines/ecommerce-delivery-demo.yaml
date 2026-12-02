@@ -1,8 +1,8 @@
-# Accepted by the Harness tenant on 2026-12-02 (created inline in project shemer_test).
-# Not yet run. Remote (Git) storage is pending a pushed repo.
-# Contains only the CI stages whose step types are confirmed by the tenant's pipeline schema.
-# Pending (see docs/IMPLEMENTATION-REPORT.md): Security_Scan (STO step schema),
-# Deploy_Staging, Production_Approval and Deploy_Production_Sim.
+# Harness pipeline-as-code (v0). Stored remotely in this repository.
+# Stages: Build_Test -> Security_Scan -> Build_and_Push -> Deploy_Staging
+#         -> Production_Approval -> Deploy_Production_Sim
+# Golden templates (project shemer_test) are used for security, deploy and approval.
+# The Python CI steps are local because the Golden CI template targets Node.js.
 pipeline:
   name: Ecommerce Delivery Demo
   identifier: ecommerce_delivery_demo
@@ -12,9 +12,12 @@ pipeline:
   properties:
     ci:
       codebase:
-        connectorRef: shemer_github
-        repoName: coderabbit-test
-        build: <+input>
+        connectorRef: ecommerce_demo_git
+        repoName: harness-ecommerce-delivery-demo
+        build:
+          type: branch
+          spec:
+            branch: <+input>
   stages:
     - stage:
         name: Build Test
@@ -23,12 +26,15 @@ pipeline:
         type: CI
         spec:
           cloneCodebase: true
-          platform:
-            os: Linux
-            arch: Amd64
-          runtime:
-            type: Cloud
-            spec: {}
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s_cluster
+              namespace: harness-delegate-ng
+              serviceAccountName: shemer-delegate
+              automountServiceAccountToken: true
+              nodeSelector: {}
+              os: Linux
           execution:
             steps:
               - step:
@@ -38,6 +44,7 @@ pipeline:
                   spec:
                     shell: Sh
                     image: python:3.12-slim
+                    connectorRef: account.Docker_Hub_Public
                     command: |-
                       pip install --no-cache-dir -r requirements.txt
                       ruff check .
@@ -49,6 +56,7 @@ pipeline:
                   spec:
                     shell: Sh
                     image: python:3.12-slim
+                    connectorRef: account.Docker_Hub_Public
                     command: |-
                       pip install --no-cache-dir -r requirements.txt
                       pytest --cov=app --cov-report=term-missing --junitxml=report.xml
@@ -57,16 +65,171 @@ pipeline:
                       spec:
                         paths:
                           - report.xml
+    - stage:
+        name: Security Scan
+        identifier: Security_Scan
+        description: Secret detection and SAST. HIGH or CRITICAL findings block publication and deployment.
+        type: SecurityTests
+        spec:
+          cloneCodebase: true
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s_cluster
+              namespace: harness-delegate-ng
+              serviceAccountName: shemer-delegate
+              automountServiceAccountToken: true
+              nodeSelector: {}
+              os: Linux
+          execution:
+            steps:
+              - step:
+                  type: Gitleaks
+                  name: Secret Detection
+                  identifier: secret_detection
+                  spec:
+                    mode: orchestration
+                    config: default
+                    target:
+                      type: repository
+                      detection: auto
+                    advanced:
+                      log:
+                        level: info
+                  timeout: 10m
+              - step:
+                  type: Semgrep
+                  name: SAST Scan
+                  identifier: sast_scan
+                  spec:
+                    mode: orchestration
+                    config: default
+                    target:
+                      type: repository
+                      detection: auto
+                    advanced:
+                      log:
+                        level: info
+                      fail_on_severity: high
+                  timeout: 10m
+    - stage:
+        name: Build and Push
+        identifier: Build_and_Push
+        description: Build the image once and push it with the commit SHA and the pipeline sequence ID as tags.
+        type: CI
+        spec:
+          cloneCodebase: true
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s_cluster
+              namespace: harness-delegate-ng
+              serviceAccountName: shemer-delegate
+              automountServiceAccountToken: true
+              nodeSelector: {}
+              os: Linux
+          execution:
+            steps:
               - step:
                   type: BuildAndPushDockerRegistry
                   name: Build and Push Image
-                  identifier: Build_and_Push
+                  identifier: Build_and_Push_Image
                   spec:
                     connectorRef: ahemer_ghcr
                     repo: shemreader/ecommerce-api
                     tags:
-                      - <+codebase.commitSha>
                       - <+pipeline.sequenceId>
+                      - <+codebase.commitSha>
                     dockerfile: Dockerfile
                     context: .
                     caching: true
+    - stage:
+        name: Deploy Staging
+        identifier: Deploy_Staging
+        description: Rolling deploy of the built image to ecommerce-staging, then an HTTP health check.
+        template:
+          templateRef: Golden_K8s_Deploy_Template
+          versionLabel: v1
+          templateInputs:
+            type: Deployment
+            spec:
+              service:
+                serviceRef: ecommerce_api
+              environment:
+                environmentRef: demo_staging
+                infrastructureDefinitions:
+                  - identifier: k8s_staging
+              execution:
+                steps:
+                  - step:
+                      type: Http
+                      name: Health Check
+                      identifier: health_check
+                      spec:
+                        url: http://ecommerce-api.ecommerce-staging.svc.cluster.local/health
+                        method: GET
+                        headers: []
+                        assertion: <+httpResponseCode> == 200
+                        timeout: 30s
+                        inputVariables: []
+                        outputVariables: []
+    - stage:
+        name: Production Approval
+        identifier: Production_Approval
+        description: Human approval before promotion to the production-sim namespace.
+        template:
+          templateRef: Golden_Approval_Template
+          versionLabel: v1
+          templateInputs:
+            type: Approval
+            spec:
+              execution:
+                steps:
+                  - step:
+                      type: HarnessApproval
+                      name: Approve Deployment
+                      identifier: approve_deployment
+                      spec:
+                        approvalMessage: |-
+                          Approve promotion of ecommerce-api to demo production-sim (simulation, not business production).
+                          Service: ecommerce-api. Source commit and image tag are shown in the execution.
+                          Approving promotes the same image that was deployed to staging.
+                        includePipelineExecutionHistory: true
+                        isAutoRejectEnabled: false
+                        approvers:
+                          userGroups:
+                            - _project_all_users
+                          minimumCount: 1
+                          disallowPipelineExecutor: false
+                        approverInputs: []
+                      timeout: 1d
+    - stage:
+        name: Deploy Production Sim
+        identifier: Deploy_Production_Sim
+        description: Deploy the same image to ecommerce-production-sim. Simulation only.
+        template:
+          templateRef: Golden_K8s_Deploy_Template
+          versionLabel: v1
+          templateInputs:
+            type: Deployment
+            spec:
+              service:
+                serviceRef: ecommerce_api
+              environment:
+                environmentRef: demo_production_sim
+                infrastructureDefinitions:
+                  - identifier: k8s_production_sim
+              execution:
+                steps:
+                  - step:
+                      type: Http
+                      name: Health Check
+                      identifier: health_check
+                      spec:
+                        url: http://ecommerce-api.ecommerce-production-sim.svc.cluster.local/health
+                        method: GET
+                        headers: []
+                        assertion: <+httpResponseCode> == 200
+                        timeout: 30s
+                        inputVariables: []
+                        outputVariables: []
