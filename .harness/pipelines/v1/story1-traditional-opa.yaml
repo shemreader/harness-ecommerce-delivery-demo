@@ -224,7 +224,7 @@ pipeline:
               connector: account.Docker_Hub_Public
             shell: sh
             env:
-              TRIVY_USERNAME: ${{ inputs.ghcr_username }}
+              TRIVY_USERNAME: <+inputs.ghcr_username>
               TRIVY_PASSWORD: <+secrets.getValue("shemer_git_token")>
             script: |-
               set -eu
@@ -329,7 +329,7 @@ pipeline:
               DEPLOY_GATE_STATUS: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.deploy_security_gate.status>
               SMOKE_PASSED: <+pipeline.stages.deploy_staging.spec.execution.steps.smoke_primary.output.outputVariables.SMOKE_PASSED>
               STAGE_SMOKE_PASSED: <+pipeline.stages.deploy_staging.spec.execution.steps.smoke_stage.output.outputVariables.STAGE_SMOKE_PASSED>
-              FREEZE_ACTIVE: ${{ inputs.change_freeze }}
+              FREEZE_ACTIVE: <+inputs.change_freeze>
             script: python3 scripts/evidence.py release
             output:
               - name: EVIDENCE_JSON

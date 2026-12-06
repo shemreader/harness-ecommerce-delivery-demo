@@ -128,7 +128,7 @@ pipeline:
             shell: bash
             env:
               OPENAI_API_KEY: <+secrets.getValue("openai_key")>
-              OPENAI_MODEL: ${{ inputs.ai_model }}
+              OPENAI_MODEL: <+inputs.ai_model>
             script: python3 scripts/ai/ai_decision.py autofix
             output:
               - name: AUTOFIX_STATUS
@@ -184,7 +184,7 @@ pipeline:
             shell: bash
             env:
               OPENAI_API_KEY: <+secrets.getValue("openai_key")>
-              OPENAI_MODEL: ${{ inputs.ai_model }}
+              OPENAI_MODEL: <+inputs.ai_model>
             script: |-
               export PATH="$PWD/.harness-cache/helm-v3.16.4/linux-amd64:$PATH"
               python3 scripts/ai/ai_decision.py manifest-remediate
@@ -304,7 +304,7 @@ pipeline:
             shell: bash
             env:
               OPENAI_API_KEY: <+secrets.getValue("openai_key")>
-              OPENAI_MODEL: ${{ inputs.ai_model }}
+              OPENAI_MODEL: <+inputs.ai_model>
             script: python3 scripts/ai/ai_decision.py change-risk
             output:
               - name: CHANGE_RISK
@@ -331,7 +331,7 @@ pipeline:
               connector: account.Docker_Hub_Public
             shell: sh
             env:
-              TRIVY_USERNAME: ${{ inputs.ghcr_username }}
+              TRIVY_USERNAME: <+inputs.ghcr_username>
               TRIVY_PASSWORD: <+secrets.getValue("shemer_git_token")>
             script: |-
               set -eu
@@ -450,7 +450,7 @@ pipeline:
               DEPLOY_GATE_STATUS: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.deploy_security_gate.status>
               SMOKE_PASSED: <+pipeline.stages.deploy_staging.spec.execution.steps.smoke_primary.output.outputVariables.SMOKE_PASSED>
               STAGE_SMOKE_PASSED: <+pipeline.stages.deploy_staging.spec.execution.steps.smoke_stage.output.outputVariables.STAGE_SMOKE_PASSED>
-              FREEZE_ACTIVE: ${{ inputs.change_freeze }}
+              FREEZE_ACTIVE: <+inputs.change_freeze>
             script: python3 scripts/evidence.py release
             output:
               - name: EVIDENCE_JSON
@@ -572,7 +572,7 @@ pipeline:
                   shell: bash
                   env:
                     OPENAI_API_KEY: <+secrets.getValue("openai_key")>
-                    OPENAI_MODEL: ${{ inputs.ai_model }}
+                    OPENAI_MODEL: <+inputs.ai_model>
                   script: |-
                     BASE=reports/probe-baseline.json
                     if ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["requests"] > d["unreachable"] else 1)' "$BASE"; then
