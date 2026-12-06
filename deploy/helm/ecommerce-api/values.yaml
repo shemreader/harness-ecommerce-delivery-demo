@@ -23,7 +23,7 @@ image:
   # Full image reference. When set, it wins over repository and tag. Harness sets it.
   full: ""
   pullPolicy: IfNotPresent
-  # Base64 .dockerconfigjson for a private registry. Harness sets it from the artifact
+  # Base64 legacy .dockercfg for a private registry. Harness sets it from the artifact
   # connector (values-harness.yaml); empty means no pull secret is rendered.
   pullSecret: ""
 
