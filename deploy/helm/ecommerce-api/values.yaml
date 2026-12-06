@@ -1,0 +1,67 @@
+# Default values for ecommerce-api.
+# Environment files (values-demo_staging.yaml, values-demo_production_sim.yaml) override these.
+# values-harness.yaml is added by the Harness service only: it injects the immutable image
+# that the CI stage built.
+
+# Target namespace. The chart refuses to render for any namespace not in allowedNamespaces.
+namespace: ""
+allowedNamespaces:
+  - ecommerce-staging
+  - ecommerce-production-sim
+
+nameOverride: ""
+environment: ""
+simulation: false
+
+replicaCount: 1
+revisionHistoryLimit: 5
+
+image:
+  repository: ghcr.io/shemreader/ecommerce-api
+  # Use an immutable tag (pipeline sequence ID or commit SHA). "latest" is for local renders only.
+  tag: latest
+  # Full image reference. When set, it wins over repository and tag. Harness sets it.
+  full: ""
+  pullPolicy: IfNotPresent
+
+config:
+  APP_PORT: "8000"
+  LOG_LEVEL: "INFO"
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8000
+
+# Harness blue-green needs a second Service. Harness swaps the selectors between them.
+blueGreen:
+  enabled: false
+  stageServiceSuffix: "-stage"
+
+probes:
+  readinessPath: /ready
+  livenessPath: /health
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL

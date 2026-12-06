@@ -1,5 +1,5 @@
 # Demo-only staging namespace.
-# NOT part of the kustomize build. Applied once by scripts/install-demo-namespace.sh
+# NOT part of the Helm chart. Applied once by scripts/install-demo-namespace.sh
 # by an operator, so the deployment identity never needs cluster-scoped namespace rights.
 apiVersion: v1
 kind: Namespace

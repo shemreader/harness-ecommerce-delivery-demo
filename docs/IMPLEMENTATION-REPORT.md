@@ -78,3 +78,44 @@ Nothing has been pushed. Hashes are local to this machine.
 4. Add the CD stages, approval, and namespaces after the repo is in place.
 5. Confirm the managed Autofix and Manifest Remediator agents in the Worker Agent catalog.
 6. Confirm whether the Policy as Code entitlement is enabled.
+
+## Update 2026-12-06: Helm chart, two story pipelines, OPA policies
+
+Branch `demo/helm-and-ai-stories` (not committed, not pushed).
+
+### Changes
+
+- Kustomize replaced by the Helm chart `deploy/helm/ecommerce-api` (namespace guard, blue-green
+  stage Service for staging, 2 replicas in production-sim). Namespace manifests moved to
+  `deploy/namespaces/`.
+- `scripts/validate-manifests.sh` now lints and renders the chart for both environments, with
+  the same security checks, plus a namespace-guard check and a `--json` report.
+- `demos/scenarios/deployment-failure.patch` regenerated for the chart values.
+- Story pipelines (v1), service definition, 4 OPA policies with tests, helper scripts
+  (`probe.py`, `evidence.py`, `ai/ai_decision.py`) with unit tests.
+- Conversion and story docs: `docs/PIPELINE-CONVERSION.md`, `docs/DEMO-STORIES.md`.
+
+### Verified locally
+
+| Check | Result |
+|---|---|
+| `helm lint` both environments | PASS |
+| `scripts/validate-manifests.sh` | PASS on the clean chart; FAIL (2 problems) with the deployment-failure patch; namespace `default` refused |
+| ruff check and format | PASS |
+| pytest | 53 passed, coverage 98.11% |
+| `opa test` (OPA 0.70) | 42 of 42 pass; `opa check --strict` clean |
+| Probe and canary gate end to end against the local app | Smoke PASS; canary gate: no deny |
+| AI remediation with a stub OpenAI-compatible server | Good fix: verified and reverted. Fix that drops `runAsNonRoot`: rejected. No key: fallback. |
+| Trivy commands (image 0.58.1) on `python:3.12-slim-bookworm` | Scan, table and CycloneDX SBOM work. 0 fixable critical, 6 fixable high (warn only) |
+| Bandit on the security scenario / on clean code | B602 HIGH / no findings in `app/` |
+
+### Not verified
+
+| Item | Why |
+|---|---|
+| Story pipelines in Harness | Not saved in the tenant yet |
+| STO output variable names inside v1 expressions | Need a run |
+| `<+codebase.commitSha>` as the service chart commit | Need a run. Fallback: `gitFetchType: Branch`, `branch: main` |
+| Policy step in a stage without runtime (approval stage) | Need a run |
+| Live AI verdicts | `openai_key` lives in Harness only |
+

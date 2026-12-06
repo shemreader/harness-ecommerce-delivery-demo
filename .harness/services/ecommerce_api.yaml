@@ -1,0 +1,48 @@
+# Harness service ecommerce_api (project shemer_test), Helm version.
+# Deployment type stays Kubernetes: Harness renders the chart with helm template and applies it,
+# so rolling, canary and blue-green steps all work with the same chart.
+#
+# The chart is fetched at the same commit the CI stage built (<+codebase.commitSha>), so the
+# image and the manifests always match, and scenario branches deploy their own chart.
+# If <+codebase.commitSha> does not resolve in your tenant, switch to
+#   gitFetchType: Branch
+#   branch: main
+#
+# Values order (later wins): chart values.yaml -> values-<env>.yaml -> values-harness.yaml.
+service:
+  name: ecommerce-api
+  identifier: ecommerce_api
+  orgIdentifier: default
+  projectIdentifier: shemer_test
+  serviceDefinition:
+    type: Kubernetes
+    spec:
+      manifests:
+        - manifest:
+            identifier: ecommerce_api_chart
+            type: HelmChart
+            spec:
+              store:
+                type: Github
+                spec:
+                  connectorRef: ecommerce_demo_git
+                  gitFetchType: Commit
+                  commitId: <+codebase.commitSha>
+                  folderPath: deploy/helm/ecommerce-api
+              valuesPaths:
+                - deploy/helm/ecommerce-api/values-<+env.identifier>.yaml
+                - deploy/helm/ecommerce-api/values-harness.yaml
+              skipResourceVersioning: false
+              enableDeclarativeRollback: false
+              helmVersion: V3
+              fetchHelmChartMetadata: false
+      artifacts:
+        primary:
+          primaryArtifactRef: ecommerce_api_image
+          sources:
+            - identifier: ecommerce_api_image
+              type: DockerRegistry
+              spec:
+                connectorRef: ahemer_ghcr
+                imagePath: shemreader/ecommerce-api
+                tag: <+pipeline.sequenceId>

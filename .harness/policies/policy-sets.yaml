@@ -1,0 +1,60 @@
+# Harness OPA objects for the two demo stories. Project: shemer_test (org default).
+# Create the policies from the .rego files first, then the policy sets.
+#
+# All four sets use entity type "custom" and action "onstep": they are evaluated only when a
+# pipeline Policy step sends them a JSON payload. They do not run on save or on run, so they
+# cannot block unrelated pipelines in the project.
+#
+# In the Harness UI: Project Settings > Policies > New Policy (paste the .rego file),
+# then Policy Sets > New Policy Set > Entity type "Custom", evaluate "On Step".
+policies:
+  - identifier: ecommerce_security_gate
+    name: ecommerce security gate
+    file: security_gate.rego
+  - identifier: ecommerce_release_gate
+    name: ecommerce release gate
+    file: release_gate.rego
+  - identifier: ecommerce_auto_approval
+    name: ecommerce auto approval
+    file: auto_approval.rego
+  - identifier: ecommerce_canary_gate
+    name: ecommerce canary gate
+    file: canary_gate.rego
+
+policy_sets:
+  - identifier: ecommerce_security_gate
+    name: ecommerce security gate
+    type: custom
+    action: onstep
+    enabled: true
+    policies:
+      - identifier: ecommerce_security_gate
+        severity: error
+    used_by: [story1, story2]
+  - identifier: ecommerce_release_gate
+    name: ecommerce release gate
+    type: custom
+    action: onstep
+    enabled: true
+    policies:
+      - identifier: ecommerce_release_gate
+        severity: error
+    used_by: [story1, story2]
+  - identifier: ecommerce_canary_gate
+    name: ecommerce canary gate
+    type: custom
+    action: onstep
+    enabled: true
+    policies:
+      - identifier: ecommerce_canary_gate
+        severity: error
+    used_by: [story1, story2]
+  - identifier: ecommerce_auto_approval
+    name: ecommerce auto approval
+    type: custom
+    action: onstep
+    enabled: true
+    policies:
+      - identifier: ecommerce_auto_approval
+        severity: error
+    used_by: [story2]

@@ -1,0 +1,5 @@
+# Added only by the Harness service definition (.harness/services/ecommerce_api.yaml).
+# Harness resolves the expression to the image built by the CI stage, for example
+# ghcr.io/shemreader/ecommerce-api:42. Do not use this file for local renders.
+image:
+  full: <+artifacts.primary.image>

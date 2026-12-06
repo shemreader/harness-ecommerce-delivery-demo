@@ -1,13 +1,13 @@
-diff --git a/deploy/kubernetes/base/deployment.yaml b/deploy/kubernetes/base/deployment.yaml
-index 309f199..44ea0df 100644
---- a/deploy/kubernetes/base/deployment.yaml
-+++ b/deploy/kubernetes/base/deployment.yaml
-@@ -45,7 +45,7 @@ spec:
-                 name: ecommerce-api-config
-           readinessProbe:
-             httpGet:
--              path: /ready
-+              path: /readyz
-               port: http
-             initialDelaySeconds: 5
-             periodSeconds: 5
+diff --git a/deploy/helm/ecommerce-api/values.yaml b/deploy/helm/ecommerce-api/values.yaml
+index ac94d26..e19df37 100644
+--- a/deploy/helm/ecommerce-api/values.yaml
++++ b/deploy/helm/ecommerce-api/values.yaml
+@@ -39,7 +39,7 @@ blueGreen:
+   stageServiceSuffix: "-stage"
+ 
+ probes:
+-  readinessPath: /ready
++  readinessPath: /readyz
+   livenessPath: /health
+ 
+ resources:

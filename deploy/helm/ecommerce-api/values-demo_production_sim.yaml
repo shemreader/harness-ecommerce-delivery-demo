@@ -1,0 +1,7 @@
+# Harness environment demo_production_sim, infrastructure k8s_production_sim.
+# Simulation only. This is not a business production namespace.
+namespace: ecommerce-production-sim
+environment: production-sim
+simulation: true
+# 2 replicas so a canary of 50% (1 pod) runs next to the stable version.
+replicaCount: 2

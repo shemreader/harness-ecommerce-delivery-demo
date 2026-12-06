@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ecommerce-api.name" . }}
+  namespace: {{ include "ecommerce-api.namespace" . }}
+  labels:
+    {{- include "ecommerce-api.labels" . | nindent 4 }}
+  {{- if .Values.blueGreen.enabled }}
+  annotations:
+    harness.io/primary-service: "true"
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "ecommerce-api.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- if .Values.blueGreen.enabled }}
+---
+# Stage Service for Harness blue-green. Smoke tests hit it before the swap.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ecommerce-api.name" . }}{{ .Values.blueGreen.stageServiceSuffix }}
+  namespace: {{ include "ecommerce-api.namespace" . }}
+  labels:
+    {{- include "ecommerce-api.labels" . | nindent 4 }}
+  annotations:
+    harness.io/stage-service: "true"
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "ecommerce-api.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

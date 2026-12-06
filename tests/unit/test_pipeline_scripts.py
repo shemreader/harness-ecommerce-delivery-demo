@@ -1,0 +1,252 @@
+"""Tests for the pipeline helper scripts: AI guardrails, evidence payloads and the probe."""
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load(name: str, relative: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+ai = load("ai_decision", "scripts/ai/ai_decision.py")
+evidence = load("evidence", "scripts/evidence.py")
+probe = load("probe", "scripts/probe.py")
+
+
+def make_patch(path: str, removed: str = "old", added: str = "new") -> str:
+    return (
+        f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
+        f"@@ -1 +1 @@\n-{removed}\n+{added}\n"
+    )
+
+
+# ---------------------------------------------------------------- AI guardrails
+
+
+def test_autofix_allows_app_source():
+    assert ai.autofix_violations(make_patch("app/pricing.py")) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["tests/unit/test_pricing.py", "pyproject.toml", ".harness/pipelines/x.yaml", "deploy/helm/a"],
+)
+def test_autofix_rejects_protected_paths(path):
+    assert ai.autofix_violations(make_patch(path))
+
+
+def test_autofix_rejects_huge_patch():
+    big = "".join(f"-a{i}\n+b{i}\n" for i in range(ai.MAX_AUTOFIX_LINES))
+    patch = "--- a/app/x.py\n+++ b/app/x.py\n@@ -1 +1 @@\n" + big
+    assert any("larger" in p for p in ai.autofix_violations(patch))
+
+
+def test_autofix_rejects_empty_patch():
+    assert ai.autofix_violations("not a diff")
+
+
+def test_manifest_fix_allows_probe_path_change():
+    patch = make_patch(
+        "deploy/helm/ecommerce-api/values.yaml",
+        "  readinessPath: /readyz",
+        "  readinessPath: /ready",
+    )
+    assert ai.manifest_violations(patch) == []
+
+
+def test_manifest_fix_rejects_security_removal():
+    patch = make_patch(
+        "deploy/helm/ecommerce-api/values.yaml", "  runAsNonRoot: true", "  runAsNonRoot: false"
+    )
+    assert any("security" in p for p in ai.manifest_violations(patch))
+
+
+def test_manifest_fix_rejects_files_outside_chart():
+    assert ai.manifest_violations(make_patch("app/main.py"))
+
+
+def test_manifest_fix_rejects_harness_values():
+    assert ai.manifest_violations(make_patch("deploy/helm/ecommerce-api/values-harness.yaml"))
+
+
+def test_normalize_risk_defaults_unknown_to_high():
+    result = ai.normalize_risk({"risk": "trivial", "confidence": 7, "reason": 'x"y\nz'})
+    assert result == {"risk": "high", "confidence": 1.0, "reason": "x y z", "source": "llm"}
+
+
+def test_normalize_verdict_defaults_to_inconclusive():
+    assert ai.normalize_verdict({"verdict": "ship it"})["verdict"] == "inconclusive"
+
+
+def test_safe_text_strips_json_breaking_characters():
+    assert ai.safe_text('a "quoted" {json}\nline') == "a quoted json line"
+
+
+def test_llm_without_key_raises(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(ai.LLMError):
+        ai.llm_json("s", "u")
+
+
+def test_canary_verdict_falls_back_without_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    out_file = tmp_path / "out.txt"
+    monkeypatch.setenv("HARNESS_OUTPUT_FILE", str(out_file))
+    (tmp_path / "b.json").write_text(json.dumps({"requests": 10}))
+    (tmp_path / "c.json").write_text(json.dumps({"requests": 10}))
+    ai.main(
+        [
+            "canary-verdict",
+            "--baseline",
+            str(tmp_path / "b.json"),
+            "--canary",
+            str(tmp_path / "c.json"),
+            "--out",
+            str(tmp_path / "v.json"),
+        ]
+    )
+    verdict = json.loads((tmp_path / "v.json").read_text())
+    assert verdict["source"] == "fallback"
+    assert "AI_VERDICT=inconclusive" in out_file.read_text()
+
+
+def test_canary_verdict_uses_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        ai, "llm_json", lambda s, u: {"verdict": "promote", "confidence": 0.9, "reason": "ok"}
+    )
+    (tmp_path / "b.json").write_text("{}")
+    (tmp_path / "c.json").write_text("{}")
+    ai.main(
+        [
+            "canary-verdict",
+            "--baseline",
+            str(tmp_path / "b.json"),
+            "--canary",
+            str(tmp_path / "c.json"),
+            "--out",
+            str(tmp_path / "v.json"),
+        ]
+    )
+    assert json.loads((tmp_path / "v.json").read_text())["verdict"] == "promote"
+
+
+# ---------------------------------------------------------------- evidence
+
+
+def read_evidence(out_file: Path) -> dict:
+    line = [x for x in out_file.read_text().splitlines() if x.startswith("EVIDENCE_JSON=")][-1]
+    return json.loads(line.split("=", 1)[1])
+
+
+def test_security_evidence_turns_unresolved_values_into_null(tmp_path, monkeypatch):
+    out_file = tmp_path / "out.txt"
+    monkeypatch.setenv("HARNESS_OUTPUT_FILE", str(out_file))
+    monkeypatch.setenv("SCAN_SEMGREP_CRITICAL", "0")
+    monkeypatch.setenv("SCAN_SEMGREP_HIGH", "<+pipeline.stages.x.output.outputVariables.HIGH>")
+    monkeypatch.setenv("SCAN_SEMGREP_MEDIUM", "null")
+    evidence.main(["security", "--gate", "publish"])
+    data = read_evidence(out_file)
+    assert data["scanners"]["semgrep"] == {"critical": 0, "high": None, "medium": None, "low": None}
+
+
+def test_trivy_counts(tmp_path):
+    report = tmp_path / "trivy.json"
+    report.write_text(
+        json.dumps(
+            {
+                "Results": [
+                    {"Vulnerabilities": [{"Severity": "CRITICAL"}, {"Severity": "HIGH"}]},
+                    {"Vulnerabilities": None},
+                ]
+            }
+        )
+    )
+    assert evidence.trivy_counts(report) == {"critical": 1, "high": 1, "medium": 0, "low": 0}
+    assert evidence.trivy_counts(tmp_path / "missing.json")["critical"] is None
+
+
+def test_release_evidence_does_not_default_to_passed(tmp_path, monkeypatch):
+    out_file = tmp_path / "out.txt"
+    monkeypatch.setenv("HARNESS_OUTPUT_FILE", str(out_file))
+    for name in ("TESTS_PASSED", "PUBLISH_GATE_STATUS", "COVERAGE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DEPLOY_GATE_STATUS", "SUCCEEDED")
+    evidence.main(["release"])
+    data = read_evidence(out_file)
+    assert data["tests"] == {"passed": None, "coverage": None}
+    assert data["security"] == {"publish_gate_passed": None, "deploy_gate_passed": True}
+
+
+def test_canary_evidence_uses_staging_baseline_on_first_deploy(tmp_path, monkeypatch):
+    out_file = tmp_path / "out.txt"
+    monkeypatch.setenv("HARNESS_OUTPUT_FILE", str(out_file))
+    (tmp_path / "base.json").write_text(json.dumps({"requests": 5, "unreachable": 5}))
+    (tmp_path / "staging.json").write_text(
+        json.dumps({"requests": 50, "error_rate": 0, "p95_ms": 12})
+    )
+    (tmp_path / "canary.json").write_text(
+        json.dumps({"requests": 200, "error_rate": 0, "p95_ms": 14})
+    )
+    evidence.main(
+        [
+            "canary",
+            "--mode",
+            "traditional",
+            "--baseline",
+            str(tmp_path / "base.json"),
+            "--fallback-baseline",
+            str(tmp_path / "staging.json"),
+            "--canary",
+            str(tmp_path / "canary.json"),
+        ]
+    )
+    data = read_evidence(out_file)
+    assert data["baseline"]["p95_ms"] == 12
+    assert "first" in data["baseline_source"]
+
+
+# ---------------------------------------------------------------- probe
+
+
+def test_probe_summary():
+    results = [
+        {"path": "/health", "status": 200, "ms": 10.0},
+        {"path": "/health", "status": 200, "ms": 20.0},
+        {"path": "/api/checkout", "status": 500, "ms": 30.0},
+        {"path": "/api/checkout", "status": 0, "ms": 5000.0},
+    ]
+    summary = probe.summarize(results)
+    assert summary["requests"] == 4
+    assert summary["errors"] == 2
+    assert summary["error_rate"] == 0.5
+    assert summary["server_errors"] == 1
+    assert summary["unreachable"] == 1
+    assert summary["by_path"]["/api/checkout"]["errors"] == 2
+
+
+def test_probe_against_unreachable_service_fails_smoke(tmp_path):
+    code = probe.main(
+        [
+            "--base",
+            "http://127.0.0.1:9",
+            "--requests",
+            "2",
+            "--timeout",
+            "0.5",
+            "--require-success",
+            "--out",
+            str(tmp_path / "p.json"),
+        ]
+    )
+    assert code == 1
+    assert json.loads((tmp_path / "p.json").read_text())["unreachable"] == 2
