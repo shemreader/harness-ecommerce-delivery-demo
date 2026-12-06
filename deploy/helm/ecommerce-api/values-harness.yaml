@@ -3,3 +3,6 @@
 # ghcr.io/shemreader/ecommerce-api:42. Do not use this file for local renders.
 image:
   full: <+artifacts.primary.image>
+  # Registry credentials from the artifact connector (ahemer_ghcr), so the cluster can pull
+  # the private GHCR image. Harness renders the secret value; nothing is stored in Git.
+  pullSecret: <+artifacts.primary.imagePullSecret>

@@ -25,6 +25,10 @@ spec:
     spec:
       serviceAccountName: {{ include "ecommerce-api.name" . }}
       automountServiceAccountToken: false
+      {{- if .Values.image.pullSecret }}
+      imagePullSecrets:
+        - name: {{ include "ecommerce-api.name" . }}-registry
+      {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
