@@ -41,10 +41,6 @@ pipeline:
       type: boolean
       default: false
       description: Simulate a change freeze. The release gate then blocks production-sim.
-    enable_cv:
-      type: boolean
-      default: false
-      description: Run Harness Continuous Verification on the canary. Needs a monitored service with a health source.
     ghcr_username:
       type: string
       default: shemreader
@@ -554,7 +550,7 @@ pipeline:
                 template:
                   uses: k8sCanaryDeployStep
                   with:
-                    instances: 50
+                    instances: "50"
                     unit_type: percentage
                     skip_dry_run: false
               - id: canary_probe
@@ -567,15 +563,6 @@ pipeline:
                   script: |-
                     set -euo pipefail
                     python3 scripts/probe.py --base http://ecommerce-api --requests 300 --out reports/probe-canary.json
-              - group:
-                  id: continuous_verification
-                  name: Continuous Verification optional
-                  if: '"${{ inputs.enable_cv }}" == "true"'
-                  steps:
-                    - id: verify_canary
-                      name: Verify Canary
-                      template:
-                        uses: Verify
               - id: ai_canary_verdict
                 name: AI Canary Analysis
                 run:

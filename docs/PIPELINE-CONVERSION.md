@@ -127,7 +127,7 @@ targets). Dev and QA collapse into staging, which keeps the QA stage's blue-gree
 | DB Schema Apply | DB DevOps | none | Dropped | |
 | K8s Canary Deploy (5%) | CD | `canaryDeploy` (`k8sCanaryDeployStep`, 50% of 2 replicas) | Kept | 50% so one canary pod runs next to one stable pod |
 | AI Verify (custom Dynatrace + OpenAI plugin image) | Image and secrets in another account | Story 2: `ai_canary_verdict` | Replaced | Our own AI step, inside the OPA canary gate |
-| Continuous Verification | CD | `verify_canary` (`Verify`) | Optional | Off by default (`enable_cv`). Needs a monitored service with a health source (Prometheus or an APM). |
+| Continuous Verification | CD | none | Optional | The `Verify` step template does not exist in this account (the save was rejected), so it is left out. See section 4. |
 | HTTP check | CD | `canary_probe`, `smoke_prod_sim` | Replaced | Probe of the real service instead of harness.io |
 | Chaos CPU Hog | Chaos (licensed) | none | Optional | |
 | (new) | | `baseline_probe`, `canary_evidence`, `canary_gate` | Added | Measured promote or roll back |
@@ -150,7 +150,7 @@ promotion) would let you add a feature-release stage later.
 | `OPEN_API_KEY` | Secret `openai_key` (story 2) |
 | `DYNATRACE_URL`, `DYNATRACE_PLATFORM_TOKEN` | Not needed |
 | `FeatureName` | Removed |
-| (new) | Inputs `ref`, `change_freeze`, `enable_cv`, `ghcr_username`, and `ai_model` (story 2) |
+| (new) | Inputs `ref`, `change_freeze`, `ghcr_username`, and `ai_model` (story 2) |
 
 ## 3. v1 format notes
 
@@ -158,21 +158,21 @@ promotion) would let you add a feature-release stage later.
   `semgrepStep`, `gitleaksStep`, `banditStep`, `osvStep`, `openAiStep`, `buildAndPushToDocker`,
   `setupPython@1.0.1`, `ca_ci_failure_check@1.0.0`) and from the Harness v1 step library
   (`k8sBlueGreenDeployStep`, `k8sBlueGreenSwapServicesSelectorsStep`, `k8sCanaryDeployStep`,
-  `k8sCanaryDeleteStep`, `k8sRollingRollbackStep`, `Verify`).
+  `k8sCanaryDeleteStep`, `k8sRollingRollbackStep`).
+- The save validator wants `k8sCanaryDeployStep` `instances` as a string (`"50"`).
 - Template-based steps (`template:`, `sto:`) take no `if`, `timeout` or `on-failure` in the v1
   schema, so conditional template steps sit inside a `group`.
 - Cross-step values travel as output variables. Policy payloads are built by
   `scripts/evidence.py`, so unresolved expressions turn into `null` and the policies deny.
 - Steps in one stage share only the workspace, so Helm is installed under `.harness-cache/`.
-- The two pipelines have not been run in Harness yet. Save them in the tenant first; the YAML
-  validator reports schema errors before any run.
+- Both pipelines are saved in project `shemer_test` (inline) and pass the save validator.
 
 ## 4. Optional extensions (licensed, need setup)
 
 | Extension | Module | What to create |
 |---|---|---|
 | Resilience test in staging | Chaos | Chaos infrastructure on `k8s_cluster`, a pod-delete experiment on `ecommerce-staging`, then a chaos step after `smoke_stage` |
-| Continuous Verification | CD | Monitored service for `ecommerce_api` + `demo_production_sim` with a health source, then `enable_cv: true` |
+| Continuous Verification | CD | Monitored service for `ecommerce_api` + `demo_production_sim` with a health source, a CV step in the canary group, and an input to switch it on |
 | Namespaces as code | IaCM | Workspace with the Terraform Kubernetes provider for the two namespaces |
 | Image in HAR | HAR | HAR registry, then change `build_push_ghcr` and the service artifact source |
 | Feature release | CF | A flag in the app, then a feature-flag stage |
