@@ -20,7 +20,7 @@
 # commit being built.
 pipeline:
   name: Ecommerce Story 1 - Traditional with Policy as Code
-  identifier: ecommerce_story1_opa
+  identifier: ecommerce_story1
   projectIdentifier: shemer_test
   orgIdentifier: default
   description: "Deterministic delivery for ecommerce-api: tests, Helm chart checks, STO scans, OPA security, release and canary gates, blue-green staging, human approval, and a canary rollout to production-sim."
