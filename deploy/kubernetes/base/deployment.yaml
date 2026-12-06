@@ -34,7 +34,7 @@ spec:
       containers:
         - name: ecommerce-api
           # Harness replaces this image with the immutable artifact produced by the Build_and_Push stage.
-          image: ghcr.io/shemreader/ecommerce-api:latest
+          image: <+artifacts.primary.image>
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
