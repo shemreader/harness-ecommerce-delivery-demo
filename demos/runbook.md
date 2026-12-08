@@ -7,7 +7,7 @@ STO, CD, approval and Worker Agents are pending. Do not present this runbook as 
 ## 1. Pre-demo checklist
 
 - [x] Local tests, lint, container build and smoke tests pass (see report)
-- [x] Connectors `shemer_github`, `ahemer_ghcr`, `k8s_cluster`, `shemer_OpenAI` pass live tests
+- [x] Connectors `shemer_github_account`, `ahemer_ghcr`, `k8s_cluster`, `shemer_OpenAI` pass live tests
 - [ ] Demo repo pushed to a remote the pipeline can clone (needs approval; see report)
 - [ ] STO Semgrep step added and verified in the tenant
 - [x] Story pipelines written (`.harness/pipelines/story1-traditional-opa.yaml`, `story2-ai-integrated.yaml`)

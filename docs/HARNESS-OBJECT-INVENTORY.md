@@ -12,7 +12,7 @@ Project: `shemer_test` (organization `default`). Identifiers only. No secret val
 
 | Type | Identifier | Used by |
 |---|---|---|
-| Git connector | `shemer_github` | Pipeline codebase (`repoName: coderabbit-test`) |
+| Git connector | `shemer_github` (deleted from Harness later; the demo uses `shemer_github_account`) | Pipeline codebase (`repoName: coderabbit-test`) |
 | Registry connector | `ahemer_ghcr` | `Build_and_Push` step (`repo: shemreader/ecommerce-api`) |
 | Kubernetes connector | `k8s_cluster` | Planned deploy stages |
 | AI model connector | `shemer_OpenAI` | Planned Worker Agent |

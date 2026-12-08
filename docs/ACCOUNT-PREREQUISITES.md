@@ -19,7 +19,7 @@ Checked on 2026-12-02 in organization `default`, project `shemer_test`.
 
 | Plan role | Connector | Live test | Status |
 |---|---|---|---|
-| Git | `shemer_github` (repo `shemreader/coderabbit-test`, delegate `shemer-delegate`) | SUCCESS (2026-12-02) | AVAILABLE |
+| Git | `shemer_github` (repo `shemreader/coderabbit-test`, delegate `shemer-delegate`; later replaced by `shemer_github_account`) | SUCCESS (2026-12-02) | AVAILABLE |
 | Git (alternative) | `teraskyint` | SUCCESS (2026-12-02) | AVAILABLE, not used |
 | Container registry | `ahemer_ghcr` (ghcr.io) | SUCCESS (2026-12-02) | AVAILABLE. It uses the Git token as its password, which the plan discourages. Replace with a dedicated credential before a shared demo. |
 | Kubernetes | `k8s_cluster` (inherits identity from `shemer-delegate`) | SUCCESS | AVAILABLE. The user confirmed it is a dedicated demo cluster. Namespace-only RBAC is NOT verified. |
