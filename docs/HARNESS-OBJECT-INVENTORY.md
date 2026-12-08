@@ -37,7 +37,7 @@ Checked live in `shemer_test` on 2026-12-06.
 
 | Type | Identifier | State | Used by |
 |---|---|---|---|
-| Git connector | `ecommerce_demo_git` | Exists, SUCCESS | Pipeline clone, service chart |
+| Git connector | `shemer_github_account` (`ecommerce_demo_git` still exists in Harness; delete declined) | Exists, SUCCESS | Pipeline clone, service chart |
 | Registry connector | `ahemer_ghcr` | Exists, SUCCESS | Image push, service artifact |
 | Kubernetes connector | `k8s_cluster` | Exists, SUCCESS | All stages |
 | Docker Hub connector | `account.Docker_Hub_Public` | Exists, SUCCESS | Step images |

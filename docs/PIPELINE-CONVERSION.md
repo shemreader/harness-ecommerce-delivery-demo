@@ -183,7 +183,7 @@ Existing in `shemer_test` (checked 2026-12-06):
 
 | Object | Identifier |
 |---|---|
-| Git connector | `ecommerce_demo_git` (github.com/shemreader/harness-ecommerce-delivery-demo) |
+| Git connector | `shemer_github_account` with `repoName: harness-ecommerce-delivery-demo` (github.com/shemreader/harness-ecommerce-delivery-demo) |
 | Registry connector | `ahemer_ghcr` |
 | Kubernetes connector | `k8s_cluster` |
 | Docker Hub connector | `account.Docker_Hub_Public` |
