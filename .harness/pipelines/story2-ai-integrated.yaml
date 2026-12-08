@@ -51,7 +51,7 @@ pipeline:
             type: KubernetesDirect
             spec:
               connectorRef: k8s_cluster
-              namespace: shemer-dev
+              namespace: ecommerce-ci
               automountServiceAccountToken: true
               nodeSelector: {}
               os: Linux
@@ -390,7 +390,7 @@ pipeline:
             type: KubernetesDirect
             spec:
               connectorRef: k8s_cluster
-              namespace: shemer-dev
+              namespace: ecommerce-ci
               automountServiceAccountToken: true
               nodeSelector: {}
               os: Linux
