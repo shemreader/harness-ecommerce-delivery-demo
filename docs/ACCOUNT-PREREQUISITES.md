@@ -55,8 +55,8 @@ exist. The values were not read. The plan's separate per-purpose secrets are not
 | Python 3.14 | AVAILABLE | Used for the project venv (`.venv`, inside this folder) |
 | Python 3.12 | MISSING locally | The test stage in the Docker image runs 3.12.16 and passes |
 | Docker 29.1 | AVAILABLE | Container build and smoke tests pass |
-| kubectl | AVAILABLE | Used for `kubectl kustomize` |
-| Helm | AVAILABLE | Not used by the demo |
+| kubectl | AVAILABLE | Used by `install-demo-namespace.sh` |
+| Helm | AVAILABLE (v4.2.4) | Renders and lints the chart in `validate-manifests.sh`; the pipelines download Helm 3.16.4 |
 | Semgrep | MISSING locally | `make security-local` falls back to the STO gate |
 | uv | MISSING | Not installed. The user asked that nothing be installed system-wide. |
 

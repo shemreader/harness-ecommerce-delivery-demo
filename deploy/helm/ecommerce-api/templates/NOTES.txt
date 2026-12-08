@@ -1,0 +1,3 @@
+ecommerce-api {{ .Chart.AppVersion }} in namespace {{ include "ecommerce-api.namespace" . }} ({{ .Values.environment | default "unset" }}).
+Image: {{ include "ecommerce-api.image" . }}
+In-cluster URL: http://{{ include "ecommerce-api.name" . }}.{{ include "ecommerce-api.namespace" . }}.svc

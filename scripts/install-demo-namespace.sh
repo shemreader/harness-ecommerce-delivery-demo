@@ -54,9 +54,9 @@ fi
 command -v kubectl >/dev/null 2>&1 || { echo "kubectl is required." >&2; exit 2; }
 
 if [[ "$NAMESPACE" == "ecommerce-staging" ]]; then
-  manifest="$ROOT/deploy/kubernetes/base/namespace-staging.yaml"
+  manifest="$ROOT/deploy/namespaces/ecommerce-staging.yaml"
 else
-  manifest="$ROOT/deploy/kubernetes/base/namespace-production-sim.yaml"
+  manifest="$ROOT/deploy/namespaces/ecommerce-production-sim.yaml"
 fi
 
 echo "Context:   $CONTEXT"

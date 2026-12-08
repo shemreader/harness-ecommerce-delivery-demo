@@ -1,0 +1,743 @@
+# Story 1: traditional delivery with Policy as Code (OPA). Harness pipeline YAML v0.
+#
+# Why v0: in this account, v1 deploy stages cannot run. With a Kubernetes runtime, Harness builds
+# the deploy pod with empty images for its own K8s steps; with "runtime: delegate" it needs a
+# Harness Runner next to the delegate. The v1 version is kept in v1/ for when that is fixed.
+# v0 deploy steps (blue-green, canary, rolling) run as delegate tasks and work today.
+#
+# Every decision in this pipeline is deterministic:
+#   - tests, coverage and the Helm chart check pass or fail,
+#   - four OPA policy gates decide from evidence JSON (security x2, release, canary),
+#   - a human always approves production-sim.
+#
+# Flow: CI (test, chart check, scans) -> OPA publish gate -> CI (push, Trivy) -> OPA image gate
+#       -> staging (blue-green, smoke on the stage service, swap)
+#       -> approval (release gate, human)
+#       -> production-sim (baseline probe, 50% canary, canary gate, full rollout)
+#
+# Probes and evidence steps in deploy stages run in containerized step groups inside the target
+# namespace, so they reach the Services by their short names. Each group clones the repo at the
+# commit being built.
+pipeline:
+  name: Ecommerce Story 1 - Traditional with Policy as Code
+  identifier: ecommerce_story1
+  projectIdentifier: shemer_test
+  orgIdentifier: default
+  description: "Deterministic delivery for ecommerce-api: tests, Helm chart checks, STO scans, OPA security, release and canary gates, blue-green staging, human approval, and a canary rollout to production-sim."
+  tags:
+    demo: story1-traditional-opa
+  properties:
+    ci:
+      codebase:
+        connectorRef: ecommerce_demo_git
+        build:
+          type: branch
+          spec:
+            branch: <+pipeline.variables.ref>
+        depth: 50
+  variables:
+    - name: ref
+      type: String
+      description: Branch to build
+      required: true
+      value: <+input>.default(main)
+    - name: change_freeze
+      type: String
+      description: Simulate a change freeze. The release gate then blocks production-sim.
+      required: true
+      value: <+input>.default(false).allowedValues(true,false)
+    - name: ghcr_username
+      type: String
+      description: GHCR user for the Trivy image pull
+      value: shemreader
+  stages:
+    # ------------------------------------------------------------------ CI
+    - stage:
+        name: CI Test Lint Chart and Scan
+        identifier: ci_build_test_secure
+        type: CI
+        spec:
+          cloneCodebase: true
+          caching:
+            enabled: true
+            override: true
+            key: <+pipeline.identifier>-pip-{{ checksum "requirements.txt" }}
+            paths:
+              - .harness-cache/pip
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s_cluster
+              namespace: shemer-dev
+              automountServiceAccountToken: true
+              nodeSelector: {}
+              os: Linux
+          execution:
+            steps:
+              - step:
+                  type: Run
+                  name: Install Dependencies
+                  identifier: installDependencies
+                  spec:
+                    connectorRef: account.Docker_Hub_Public
+                    image: python:3.12
+                    shell: Bash
+                    command: |-
+                      set -euo pipefail
+                      export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
+                      mkdir -p "$PIP_CACHE_DIR" reports
+                      python3 -m pip install --upgrade pip
+                      python3 -m pip install -r requirements.txt
+              - step:
+                  type: Run
+                  name: Lint ruff
+                  identifier: lint
+                  spec:
+                    connectorRef: account.Docker_Hub_Public
+                    image: python:3.12
+                    shell: Bash
+                    command: |-
+                      set -euo pipefail
+                      export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
+                      python3 -m pip install ruff
+                      python3 -m ruff check .
+                      python3 -m ruff format --check .
+              - step:
+                  type: Run
+                  name: Unit and Integration Tests with Coverage Gate
+                  identifier: testFinal
+                  spec:
+                    connectorRef: account.Docker_Hub_Public
+                    image: python:3.12
+                    shell: Bash
+                    command: |-
+                      set -euo pipefail
+                      mkdir -p reports
+                      export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
+                      python3 -m pip install -r requirements.txt pytest pytest-cov
+                      # fail_under = 80 in pyproject.toml makes this step fail below 80% coverage.
+                      python3 -m pytest --junitxml=reports/pytest.xml --cov=app \
+                        --cov-report=term-missing --cov-report=json:reports/coverage.json
+                      COVERAGE=$(python3 -c 'import json; print(round(json.load(open("reports/coverage.json"))["totals"]["percent_covered"], 2))')
+                      TESTS_PASSED=true
+                    outputVariables:
+                      - name: COVERAGE
+                      - name: TESTS_PASSED
+                    reports:
+                      type: JUnit
+                      spec:
+                        paths:
+                          - reports/pytest.xml
+              - step:
+                  type: Run
+                  name: Helm Chart Lint and Security Check
+                  identifier: validate_chart
+                  spec:
+                    connectorRef: account.Docker_Hub_Public
+                    image: python:3.12
+                    shell: Bash
+                    command: |-
+                      set -euo pipefail
+                      HELM_DIR="$PWD/.harness-cache/helm-v3.16.4"
+                      [ -x "$HELM_DIR/linux-amd64/helm" ] || { mkdir -p "$HELM_DIR" && curl -fsSL https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz | tar -xz -C "$HELM_DIR"; }
+                      export PATH="$HELM_DIR/linux-amd64:$PATH"
+                      ./scripts/validate-manifests.sh --json reports/manifests.json
+                      MANIFESTS_PASSED=true
+                    outputVariables:
+                      - name: MANIFESTS_PASSED
+              - parallel:
+                  - step:
+                      type: Semgrep
+                      name: SAST Semgrep
+                      identifier: sast_semgrep
+                      spec:
+                        mode: orchestration
+                        config: default
+                        target:
+                          type: repository
+                          detection: auto
+                        advanced:
+                          log:
+                            level: info
+                  - step:
+                      type: Gitleaks
+                      name: Secret Scan Gitleaks
+                      identifier: secret_gitleaks
+                      spec:
+                        mode: orchestration
+                        config: default
+                        target:
+                          type: repository
+                          detection: auto
+                        advanced:
+                          log:
+                            level: info
+                  - step:
+                      type: Bandit
+                      name: SAST Bandit
+                      identifier: sast_bandit
+                      spec:
+                        mode: orchestration
+                        config: default
+                        target:
+                          type: repository
+                          detection: auto
+                        advanced:
+                          log:
+                            level: info
+                  - step:
+                      type: OsvScanner
+                      name: SCA OSV Scanner
+                      identifier: sca_osv
+                      spec:
+                        mode: orchestration
+                        config: default
+                        target:
+                          type: repository
+                          detection: auto
+                        advanced:
+                          log:
+                            level: info
+              - step:
+                  type: Run
+                  name: Collect Security Evidence publish gate
+                  identifier: collect_publish_evidence
+                  spec:
+                    connectorRef: account.Docker_Hub_Public
+                    image: python:3.12
+                    shell: Bash
+                    envVariables:
+                      SCAN_SEMGREP_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_semgrep.output.outputVariables.CRITICAL>
+                      SCAN_SEMGREP_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_semgrep.output.outputVariables.HIGH>
+                      SCAN_SEMGREP_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_semgrep.output.outputVariables.MEDIUM>
+                      SCAN_SEMGREP_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_semgrep.output.outputVariables.LOW>
+                      SCAN_GITLEAKS_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.secret_gitleaks.output.outputVariables.CRITICAL>
+                      SCAN_GITLEAKS_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.secret_gitleaks.output.outputVariables.HIGH>
+                      SCAN_GITLEAKS_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.secret_gitleaks.output.outputVariables.MEDIUM>
+                      SCAN_GITLEAKS_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.secret_gitleaks.output.outputVariables.LOW>
+                      SCAN_BANDIT_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_bandit.output.outputVariables.CRITICAL>
+                      SCAN_BANDIT_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_bandit.output.outputVariables.HIGH>
+                      SCAN_BANDIT_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_bandit.output.outputVariables.MEDIUM>
+                      SCAN_BANDIT_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_bandit.output.outputVariables.LOW>
+                      SCAN_OSV_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.CRITICAL>
+                      SCAN_OSV_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.HIGH>
+                      SCAN_OSV_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.MEDIUM>
+                      SCAN_OSV_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.LOW>
+                    command: |-
+                      set -euo pipefail
+                      OUT=$(mktemp)
+                      HARNESS_OUTPUT_FILE="$OUT" python3 scripts/evidence.py security --gate publish
+                      # v0 output variables are read from shell variables.
+                      while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+                    outputVariables:
+                      - name: EVIDENCE_JSON
+
+    # ------------------------------------------------------------------ OPA publish gate
+    # v0 CI stages do not accept Policy steps, so each security gate is its own Custom stage.
+    - stage:
+        name: OPA Publish Gate
+        identifier: publish_gate
+        type: Custom
+        spec:
+          execution:
+            steps:
+              - step:
+                  type: Policy
+                  name: OPA Publish Gate no high findings before the image is pushed
+                  identifier: publish_security_gate
+                  timeout: 5m
+                  spec:
+                    policySets:
+                      - ecommerce_security_gate
+                    type: Custom
+                    policySpec:
+                      payload: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.collect_publish_evidence.output.outputVariables.EVIDENCE_JSON>
+        failureStrategies:
+          - onFailure:
+              errors:
+                - AllErrors
+              action:
+                type: Abort
+
+    # ------------------------------------------------------------------ build, push, image scan
+    - stage:
+        name: CI Build Push and Image Scan
+        identifier: ci_build_push
+        type: CI
+        spec:
+          cloneCodebase: true
+          infrastructure:
+            type: KubernetesDirect
+            spec:
+              connectorRef: k8s_cluster
+              namespace: shemer-dev
+              automountServiceAccountToken: true
+              nodeSelector: {}
+              os: Linux
+          execution:
+            steps:
+              - step:
+                  type: BuildAndPushDockerRegistry
+                  name: Build and Push to GHCR
+                  identifier: build_push_ghcr
+                  spec:
+                    connectorRef: ahemer_ghcr
+                    repo: ghcr.io/shemreader/ecommerce-api
+                    tags:
+                      - <+pipeline.sequenceId>
+                      - <+codebase.commitSha>
+                    caching: false
+              - step:
+                  type: Run
+                  name: Container Scan and SBOM Trivy
+                  identifier: trivy_image_scan
+                  spec:
+                    connectorRef: account.Docker_Hub_Public
+                    image: aquasec/trivy:0.58.1
+                    shell: Sh
+                    envVariables:
+                      TRIVY_USERNAME: <+pipeline.variables.ghcr_username>
+                      TRIVY_PASSWORD: <+secrets.getValue("shemer_git_token")>
+                    command: |-
+                      set -eu
+                      mkdir -p reports
+                      IMAGE="ghcr.io/shemreader/ecommerce-api:<+pipeline.sequenceId>"
+                      trivy image --scanners vuln --ignore-unfixed --list-all-pkgs --format json --output reports/trivy.json "$IMAGE"
+                      trivy convert --format table --severity CRITICAL,HIGH reports/trivy.json
+                      # SBOM (replaces the SCS SBOM step, which this account is not licensed for).
+                      trivy convert --format cyclonedx --output reports/sbom.cdx.json reports/trivy.json
+                      echo "SBOM written to reports/sbom.cdx.json"
+              - step:
+                  type: Run
+                  name: Collect Security Evidence image gate
+                  identifier: collect_deploy_evidence
+                  spec:
+                    connectorRef: account.Docker_Hub_Public
+                    image: python:3.12
+                    shell: Bash
+                    command: |-
+                      set -euo pipefail
+                      OUT=$(mktemp)
+                      HARNESS_OUTPUT_FILE="$OUT" python3 scripts/evidence.py security --gate deploy --trivy-report reports/trivy.json
+                      # v0 output variables are read from shell variables.
+                      while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+                    outputVariables:
+                      - name: EVIDENCE_JSON
+
+    # ------------------------------------------------------------------ OPA image gate
+    - stage:
+        name: OPA Image Gate
+        identifier: image_gate
+        type: Custom
+        spec:
+          execution:
+            steps:
+              - step:
+                  type: Policy
+                  name: OPA Image Gate no fixable critical CVEs before any deploy
+                  identifier: deploy_security_gate
+                  timeout: 5m
+                  spec:
+                    policySets:
+                      - ecommerce_security_gate
+                    type: Custom
+                    policySpec:
+                      payload: <+pipeline.stages.ci_build_push.spec.execution.steps.collect_deploy_evidence.output.outputVariables.EVIDENCE_JSON>
+        failureStrategies:
+          - onFailure:
+              errors:
+                - AllErrors
+              action:
+                type: Abort
+
+    # ------------------------------------------------------------------ staging
+    - stage:
+        name: Deploy to Staging Blue Green
+        identifier: deploy_staging
+        type: Deployment
+        spec:
+          deploymentType: Kubernetes
+          service:
+            serviceRef: ecommerce_api
+          environment:
+            environmentRef: demo_staging
+            deployToAll: false
+            infrastructureDefinitions:
+              - identifier: k8s_staging
+          execution:
+            steps:
+              - step:
+                  type: K8sBlueGreenDeploy
+                  name: Blue Green Deploy to the stage color
+                  identifier: bgDeploy
+                  timeout: 10m
+                  spec:
+                    skipDryRun: false
+                    pruningEnabled: false
+              - stepGroup:
+                  name: Stage Service Checks
+                  identifier: stage_checks
+                  stepGroupInfra:
+                    type: KubernetesDirect
+                    spec:
+                      connectorRef: k8s_cluster
+                      namespace: ecommerce-staging
+                  steps:
+                    - step:
+                        type: GitClone
+                        name: Clone repo
+                        identifier: clone
+                        spec:
+                          connectorRef: ecommerce_demo_git
+                          cloneDirectory: /harness/src
+                          build:
+                            type: commitSha
+                            spec:
+                              commitSha: <+codebase.commitSha>
+                    - step:
+                        type: Run
+                        name: Smoke Test stage service before the swap
+                        identifier: smoke_stage
+                        spec:
+                          connectorRef: account.Docker_Hub_Public
+                          image: python:3.12
+                          shell: Bash
+                          command: |-
+                            set -euo pipefail
+                            cd /harness/src && mkdir -p reports
+                            python3 scripts/probe.py --base http://ecommerce-api-stage --requests 6 --require-success
+                            STAGE_SMOKE_PASSED=true
+                          outputVariables:
+                            - name: STAGE_SMOKE_PASSED
+              - step:
+                  type: K8sBGSwapServices
+                  name: Swap primary and stage services
+                  identifier: bgSwap
+                  timeout: 10m
+                  spec:
+                    skipDryRun: false
+              - stepGroup:
+                  name: Primary Service Checks
+                  identifier: primary_checks
+                  stepGroupInfra:
+                    type: KubernetesDirect
+                    spec:
+                      connectorRef: k8s_cluster
+                      namespace: ecommerce-staging
+                  steps:
+                    - step:
+                        type: GitClone
+                        name: Clone repo
+                        identifier: clone
+                        spec:
+                          connectorRef: ecommerce_demo_git
+                          cloneDirectory: /harness/src
+                          build:
+                            type: commitSha
+                            spec:
+                              commitSha: <+codebase.commitSha>
+                    - step:
+                        type: Run
+                        name: Smoke Test and Traffic Probe primary service
+                        identifier: smoke_primary
+                        spec:
+                          connectorRef: account.Docker_Hub_Public
+                          image: python:3.12
+                          shell: Bash
+                          command: |-
+                            set -euo pipefail
+                            cd /harness/src && mkdir -p reports
+                            python3 scripts/probe.py --base http://ecommerce-api --requests 6 --require-success
+                            # Reference traffic profile of this image, used by the canary gate on the first
+                            # production-sim deployment (when there is no stable version to compare with).
+                            python3 scripts/probe.py --base http://ecommerce-api --requests 120 --out reports/staging-probe.json
+                            STAGING_PROBE_JSON=$(python3 -c 'import json; d = json.load(open("reports/staging-probe.json")); print(json.dumps({k: d[k] for k in ("requests", "error_rate", "p95_ms", "server_errors", "unreachable")}, separators=(",", ":")))')
+                            SMOKE_PASSED=true
+                          outputVariables:
+                            - name: SMOKE_PASSED
+                            - name: STAGING_PROBE_JSON
+                    - step:
+                        type: Run
+                        name: Collect Release Evidence for production-sim
+                        identifier: collect_release_evidence
+                        spec:
+                          connectorRef: account.Docker_Hub_Public
+                          image: python:3.12
+                          shell: Bash
+                          envVariables:
+                            TARGET_NAMESPACE: ecommerce-production-sim
+                            TARGET_ENV: demo_production_sim
+                            ARTIFACT_TAG: <+pipeline.sequenceId>
+                            ARTIFACT_COMMIT: <+codebase.commitSha>
+                            TESTS_PASSED: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.TESTS_PASSED>
+                            COVERAGE: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.COVERAGE>
+                            MANIFESTS_PASSED: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.validate_chart.output.outputVariables.MANIFESTS_PASSED>
+                            PUBLISH_GATE_STATUS: <+pipeline.stages.publish_gate.spec.execution.steps.publish_security_gate.status>
+                            DEPLOY_GATE_STATUS: <+pipeline.stages.image_gate.spec.execution.steps.deploy_security_gate.status>
+                            SMOKE_PASSED: <+pipeline.stages.deploy_staging.spec.execution.steps.primary_checks.steps.smoke_primary.output.outputVariables.SMOKE_PASSED>
+                            STAGE_SMOKE_PASSED: <+pipeline.stages.deploy_staging.spec.execution.steps.stage_checks.steps.smoke_stage.output.outputVariables.STAGE_SMOKE_PASSED>
+                            FREEZE_ACTIVE: <+pipeline.variables.change_freeze>
+                          command: |-
+                            set -euo pipefail
+                            cd /harness/src && mkdir -p reports
+                            OUT=$(mktemp)
+                            HARNESS_OUTPUT_FILE="$OUT" python3 scripts/evidence.py release
+                            while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+                          outputVariables:
+                            - name: EVIDENCE_JSON
+            rollbackSteps:
+              - step:
+                  type: K8sBGSwapServices
+                  name: Swap primary and stage services back
+                  identifier: bgSwapRollback
+                  timeout: 10m
+                  spec:
+                    skipDryRun: false
+        failureStrategies:
+          - onFailure:
+              errors:
+                - AllErrors
+              action:
+                type: StageRollback
+
+    # ------------------------------------------------------------------ approval
+    - stage:
+        name: Release Gate and Human Approval
+        identifier: approve_production
+        type: Approval
+        spec:
+          execution:
+            steps:
+              - step:
+                  type: Policy
+                  name: OPA Release Gate
+                  identifier: release_gate
+                  timeout: 5m
+                  spec:
+                    policySets:
+                      - ecommerce_release_gate
+                    type: Custom
+                    policySpec:
+                      payload: <+pipeline.stages.deploy_staging.spec.execution.steps.primary_checks.steps.collect_release_evidence.output.outputVariables.EVIDENCE_JSON>
+              - step:
+                  type: HarnessApproval
+                  name: Approve Production Simulation Deploy
+                  identifier: approve_prod
+                  timeout: 1d
+                  spec:
+                    approvalMessage: |-
+                      Approve promotion of ecommerce-api build <+pipeline.sequenceId> (commit <+codebase.commitSha>) to the production-sim namespace (simulation, not business production).
+                      All OPA gates passed: publish security, image security and release.
+                      Staging blue-green and smoke tests passed. Coverage: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.COVERAGE>%.
+                    includePipelineExecutionHistory: true
+                    isAutoRejectEnabled: false
+                    approvers:
+                      userGroups:
+                        - _project_all_users
+                      minimumCount: 1
+                      disallowPipelineExecutor: false
+                    approverInputs: []
+        failureStrategies:
+          - onFailure:
+              errors:
+                - AllErrors
+              action:
+                type: Abort
+
+    # ------------------------------------------------------------------ production-sim
+    - stage:
+        name: Deploy to Production Sim Canary
+        identifier: deploy_prod_sim
+        type: Deployment
+        spec:
+          deploymentType: Kubernetes
+          service:
+            useFromStage:
+              stage: deploy_staging
+          environment:
+            environmentRef: demo_production_sim
+            deployToAll: false
+            infrastructureDefinitions:
+              - identifier: k8s_production_sim
+          execution:
+            steps:
+              - stepGroup:
+                  name: Baseline Probe stable version
+                  identifier: baseline
+                  stepGroupInfra:
+                    type: KubernetesDirect
+                    spec:
+                      connectorRef: k8s_cluster
+                      namespace: ecommerce-production-sim
+                  steps:
+                    - step:
+                        type: GitClone
+                        name: Clone repo
+                        identifier: clone
+                        spec:
+                          connectorRef: ecommerce_demo_git
+                          cloneDirectory: /harness/src
+                          build:
+                            type: commitSha
+                            spec:
+                              commitSha: <+codebase.commitSha>
+                    - step:
+                        type: Run
+                        name: Baseline Probe
+                        identifier: baseline_probe
+                        spec:
+                          connectorRef: account.Docker_Hub_Public
+                          image: python:3.12
+                          shell: Bash
+                          command: |-
+                            set -uo pipefail
+                            cd /harness/src && mkdir -p reports
+                            # Not a smoke test: on the first deployment there is no stable version yet.
+                            python3 scripts/probe.py --base http://ecommerce-api --requests 200 --timeout 3 --out reports/probe-baseline.json
+                            BASELINE_JSON=$(python3 -c 'import json; d = json.load(open("reports/probe-baseline.json")); print(json.dumps({k: d[k] for k in ("requests", "error_rate", "p95_ms", "server_errors", "unreachable")}, separators=(",", ":")))')
+                            exit 0
+                          outputVariables:
+                            - name: BASELINE_JSON
+              - step:
+                  type: K8sCanaryDeploy
+                  name: Canary Deploy 50 percent
+                  identifier: canaryDeploy
+                  timeout: 10m
+                  spec:
+                    instanceSelection:
+                      type: Percentage
+                      spec:
+                        percentage: 50
+                    skipDryRun: false
+              - stepGroup:
+                  name: Canary Analysis
+                  identifier: canary_checks
+                  stepGroupInfra:
+                    type: KubernetesDirect
+                    spec:
+                      connectorRef: k8s_cluster
+                      namespace: ecommerce-production-sim
+                  steps:
+                    - step:
+                        type: GitClone
+                        name: Clone repo
+                        identifier: clone
+                        spec:
+                          connectorRef: ecommerce_demo_git
+                          cloneDirectory: /harness/src
+                          build:
+                            type: commitSha
+                            spec:
+                              commitSha: <+codebase.commitSha>
+                    - step:
+                        type: Run
+                        name: Canary Traffic Probe
+                        identifier: canary_probe
+                        spec:
+                          connectorRef: account.Docker_Hub_Public
+                          image: python:3.12
+                          shell: Bash
+                          command: |-
+                            set -euo pipefail
+                            cd /harness/src && mkdir -p reports
+                            python3 scripts/probe.py --base http://ecommerce-api --requests 300 --out reports/probe-canary.json
+                    - step:
+                        type: Run
+                        name: Collect Canary Evidence fixed thresholds
+                        identifier: canary_evidence
+                        spec:
+                          connectorRef: account.Docker_Hub_Public
+                          image: python:3.12
+                          shell: Bash
+                          envVariables:
+                            BASELINE_JSON: <+pipeline.stages.deploy_prod_sim.spec.execution.steps.baseline.steps.baseline_probe.output.outputVariables.BASELINE_JSON>
+                            STAGING_PROBE_JSON: <+pipeline.stages.deploy_staging.spec.execution.steps.primary_checks.steps.smoke_primary.output.outputVariables.STAGING_PROBE_JSON>
+                          command: |-
+                            set -euo pipefail
+                            cd /harness/src && mkdir -p reports
+                            printf '%s' "$BASELINE_JSON" > reports/probe-baseline.json
+                            printf '%s' "$STAGING_PROBE_JSON" > reports/probe-staging.json
+                            OUT=$(mktemp)
+                            HARNESS_OUTPUT_FILE="$OUT" python3 scripts/evidence.py canary --mode traditional \
+                              --baseline reports/probe-baseline.json \
+                              --fallback-baseline reports/probe-staging.json \
+                              --canary reports/probe-canary.json
+                            while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+                          outputVariables:
+                            - name: EVIDENCE_JSON
+              - step:
+                  type: Policy
+                  name: OPA Canary Gate promote or roll back
+                  identifier: canary_gate
+                  timeout: 5m
+                  spec:
+                    policySets:
+                      - ecommerce_canary_gate
+                    type: Custom
+                    policySpec:
+                      payload: <+pipeline.stages.deploy_prod_sim.spec.execution.steps.canary_checks.steps.canary_evidence.output.outputVariables.EVIDENCE_JSON>
+              - step:
+                  type: K8sCanaryDelete
+                  name: Canary Delete
+                  identifier: canaryDelete
+                  timeout: 10m
+                  spec: {}
+              - step:
+                  type: K8sRollingDeploy
+                  name: Full Rolling Deploy
+                  identifier: rollingDeploy
+                  timeout: 10m
+                  spec:
+                    skipDryRun: false
+                    pruningEnabled: false
+              - stepGroup:
+                  name: Production Sim Smoke
+                  identifier: prod_smoke
+                  stepGroupInfra:
+                    type: KubernetesDirect
+                    spec:
+                      connectorRef: k8s_cluster
+                      namespace: ecommerce-production-sim
+                  steps:
+                    - step:
+                        type: GitClone
+                        name: Clone repo
+                        identifier: clone
+                        spec:
+                          connectorRef: ecommerce_demo_git
+                          cloneDirectory: /harness/src
+                          build:
+                            type: commitSha
+                            spec:
+                              commitSha: <+codebase.commitSha>
+                    - step:
+                        type: Run
+                        name: Smoke Test Production Sim
+                        identifier: smoke_prod_sim
+                        spec:
+                          connectorRef: account.Docker_Hub_Public
+                          image: python:3.12
+                          shell: Bash
+                          command: |-
+                            cd /harness/src && mkdir -p reports
+                            python3 scripts/probe.py --base http://ecommerce-api --requests 6 --require-success
+            rollbackSteps:
+              - step:
+                  type: K8sCanaryDelete
+                  name: Canary Delete
+                  identifier: canaryDeleteRollback
+                  timeout: 10m
+                  spec: {}
+              - step:
+                  type: K8sRollingRollback
+                  name: Rolling Rollback
+                  identifier: rollingRollback
+                  timeout: 10m
+                  spec:
+                    pruningEnabled: false
+        failureStrategies:
+          - onFailure:
+              errors:
+                - AllErrors
+              action:
+                type: StageRollback

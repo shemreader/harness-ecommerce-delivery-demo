@@ -1,0 +1,6 @@
+# Harness environment demo_staging, infrastructure k8s_staging.
+namespace: ecommerce-staging
+environment: staging
+replicaCount: 1
+blueGreen:
+  enabled: true

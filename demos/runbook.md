@@ -11,7 +11,10 @@ STO, CD, approval and Worker Agents are pending. Do not present this runbook as 
 - [x] Pipeline `ecommerce_delivery_demo` exists in `shemer_test` (CI stages only)
 - [ ] Demo repo pushed to a remote the pipeline can clone (needs approval; see report)
 - [ ] STO Semgrep step added and verified in the tenant
-- [ ] Deploy_Staging, Production_Approval and Deploy_Production_Sim stages added
+- [x] Story pipelines written (`.harness/pipelines/story1-traditional-opa.yaml`, `story2-ai-integrated.yaml`)
+- [ ] Service `ecommerce_api` updated to the Helm chart
+- [ ] OPA policies and policy sets created in `shemer_test`
+- [ ] Story pipelines saved in the tenant and run once on clean `main`
 - [ ] Namespaces `ecommerce-staging` and `ecommerce-production-sim` created
 - [ ] Worker Agents Autofix and Manifest Remediator confirmed in the Agent catalog
 - [ ] Delegate, cluster and registry credentials replaced with dedicated secrets
@@ -23,14 +26,16 @@ STO, CD, approval and Worker Agents are pending. Do not present this runbook as 
 
 ## 3. Scenarios
 
+The two client stories and what each scenario shows in each: `docs/DEMO-STORIES.md`.
+
 Each scenario: `scripts/apply-scenario.sh <name>`, run the pipeline, then
 `scripts/reset-scenario.sh`.
 
 | Scenario | Expected visible result | Status |
 |---|---|---|
 | `build-failure` | Pricing tests fail. Autofix proposes a code fix. Rerun passes. | Local failure verified. Agent and CI rerun: pending. |
-| `security-finding` | STO reports the Semgrep finding in `app/demo_ops.py`. The pipeline stops before publish. | Local scan not run (Semgrep not installed). STO: pending. |
-| `deployment-failure` | Readiness probe returns 404. Manifest Remediator proposes `/ready`. Rollout recovers. | Manifest check fails as expected. Cluster rollout: pending. |
+| `security-finding` | Bandit reports B602 HIGH in `app/demo_ops.py`; the OPA publish gate denies before the image is pushed. | Local Bandit run: B602 HIGH on the scenario, nothing on clean `main`. STO: pending. |
+| `deployment-failure` | Chart value `probes.readinessPath: /readyz`. Story 1: the Helm chart check stops CI. Story 2: AI remediation proposes `/ready` and proves it with the validator. | Chart check fails as expected (local). Stub-model rehearsal of the AI remediation: verified, rejected and fallback paths all behave. Harness run: pending. |
 
 ## 4. Reset
 

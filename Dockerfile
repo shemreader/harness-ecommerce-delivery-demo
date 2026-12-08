@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY pyproject.toml ./
 COPY app ./app
 COPY tests ./tests
+COPY scripts ./scripts
 RUN pytest --cov=app --cov-fail-under=80
 
 # ---- runtime: non-root, minimal -------------------------------------------

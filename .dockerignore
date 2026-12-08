@@ -11,7 +11,11 @@ htmlcov
 semgrep.sarif
 demos
 docs
-scripts
+# Pipeline helper scripts are unit-tested in the test stage only (never copied to runtime).
+scripts/*
+!scripts/evidence.py
+!scripts/probe.py
+!scripts/ai
 deploy
 .harness
 security
