@@ -29,7 +29,7 @@ pipeline:
   properties:
     ci:
       codebase:
-        connectorRef: ecommerce_demo_git
+        connectorRef: shemer_github_account
         build:
           type: branch
           spec:
@@ -388,7 +388,7 @@ pipeline:
                         name: Clone repo
                         identifier: clone
                         spec:
-                          connectorRef: ecommerce_demo_git
+                          connectorRef: shemer_github_account
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha
@@ -430,7 +430,7 @@ pipeline:
                         name: Clone repo
                         identifier: clone
                         spec:
-                          connectorRef: ecommerce_demo_git
+                          connectorRef: shemer_github_account
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha
@@ -575,7 +575,7 @@ pipeline:
                         name: Clone repo
                         identifier: clone
                         spec:
-                          connectorRef: ecommerce_demo_git
+                          connectorRef: shemer_github_account
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha
@@ -623,7 +623,7 @@ pipeline:
                         name: Clone repo
                         identifier: clone
                         spec:
-                          connectorRef: ecommerce_demo_git
+                          connectorRef: shemer_github_account
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha
@@ -704,7 +704,7 @@ pipeline:
                         name: Clone repo
                         identifier: clone
                         spec:
-                          connectorRef: ecommerce_demo_git
+                          connectorRef: shemer_github_account
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha

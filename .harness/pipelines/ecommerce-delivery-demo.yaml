@@ -17,7 +17,7 @@ pipeline:
       description: Branch or tag to check out
   clone:
     enabled: true
-    connector: ecommerce_demo_git
+    connector: shemer_github_account
     repo: harness-ecommerce-delivery-demo
     ref: ${{ inputs.ref }}
   stages:

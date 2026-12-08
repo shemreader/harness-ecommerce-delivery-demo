@@ -25,7 +25,7 @@ service:
               store:
                 type: Github
                 spec:
-                  connectorRef: ecommerce_demo_git
+                  connectorRef: shemer_github_account
                   gitFetchType: Commit
                   commitId: <+codebase.commitSha>
                   folderPath: deploy/helm/ecommerce-api

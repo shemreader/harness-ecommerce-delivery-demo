@@ -14,7 +14,7 @@ list of project objects, and `docs/DEMO-STORIES.md` for the client stories.
 ## Target
 
 - Project `shemer_test`, organization `default`.
-- Connectors: `ecommerce_demo_git`, `ahemer_ghcr`, `k8s_cluster`, `account.Docker_Hub_Public`,
+- Connectors: `shemer_github_account`, `ahemer_ghcr`, `k8s_cluster`, `account.Docker_Hub_Public`,
   `shemer_OpenAI`.
 - Secrets: `shemer_git_token`, `openai_key`.
 

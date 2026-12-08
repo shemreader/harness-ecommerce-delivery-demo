@@ -15,7 +15,7 @@
 #       -> production-sim (baseline probe, 50% canary, canary gate, full rollout)
 #
 # Project objects used (all exist in shemer_test unless marked NEW):
-#   connectors  ecommerce_demo_git, ahemer_ghcr, k8s_cluster, account.Docker_Hub_Public
+#   connectors  shemer_github_account, ahemer_ghcr, k8s_cluster, account.Docker_Hub_Public
 #   service     ecommerce_api            (switch its manifest to the Helm chart: .harness/services/)
 #   envs/infra  demo_staging/k8s_staging, demo_production_sim/k8s_production_sim
 #   secrets     shemer_git_token         (Trivy pulls the private image from GHCR)
@@ -44,7 +44,7 @@ pipeline:
       description: GHCR user for the Trivy image pull
   clone:
     enabled: true
-    connector: ecommerce_demo_git
+    connector: shemer_github_account
     repo: harness-ecommerce-delivery-demo
     ref: ${{ inputs.ref }}
     depth: 50

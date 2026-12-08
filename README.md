@@ -57,7 +57,7 @@ docker run --rm -v "$PWD/.harness/policies:/p" openpolicyagent/opa:0.70.0 test /
 ## Git
 
 Remote: `github.com/shemreader/harness-ecommerce-delivery-demo` (Harness connector
-`ecommerce_demo_git`). Scenario branches are created only by `scripts/apply-scenario.sh`.
+`shemer_github_account`). Scenario branches are created only by `scripts/apply-scenario.sh`.
 
 Story 2 promotes to production-sim without a human when the security and release gates pass
 and the AI release-risk review is not high. See `.harness/policies/auto_approval.rego`.

@@ -51,7 +51,7 @@ pipeline:
       description: OpenAI model for the AI decision steps
   clone:
     enabled: true
-    connector: ecommerce_demo_git
+    connector: shemer_github_account
     repo: harness-ecommerce-delivery-demo
     ref: ${{ inputs.ref }}
     depth: 50
