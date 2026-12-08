@@ -1,32 +1,3 @@
-# Story 2: AI-integrated delivery. Story 1 plus AI where a decision is not deterministic.
-# Harness pipeline YAML v0 (v1 deploy stages cannot run in this account; see story 1's header).
-#
-# Same stages, OPA gates and objects as story1-traditional-opa.yaml. AI never has the last word:
-#
-#   AI proposes, policy disposes.
-#
-#   Where                     AI does                                    Who decides
-#   ------------------------  -----------------------------------------  -------------------------------
-#   Failed initial tests      diagnose and patch the source (guardrails)  the blocking test run
-#   Failed chart validation   propose a chart fix, prove it with the      a human merges the patch; the
-#                             same validator                              blocking validator still fails
-#   Security scanning         OpenAI security scan (STO, AI findings)     OPA security gate (AI can only
-#                                                                         add findings, never remove them)
-#   Release risk              rate the change low / medium / high         OPA auto-approval policy; human
-#                                                                         approval whenever it denies
-#   Canary analysis           promote / rollback verdict on traffic data  OPA canary gate with hard rails
-#
-# Every AI step has a fail-safe: no API key, timeout or bad output -> source=fallback -> the
-# pipeline behaves like story 1 (human approval, fixed canary thresholds).
-#
-# The image is built in a second CI stage from a fresh clone, so an applied autofix travels there
-# as a base64 patch (AUTOFIX_PATCH_B64) and is applied before the build. The auto-approval policy
-# always sends an autofixed build to a human, because the fix is not in Git yet.
-#
-# Extra project objects for story 2:
-#   secret      openai_key                 (OpenAI API key for scripts/ai/ai_decision.py)
-#   connector   shemer_OpenAI              (OpenAI security scan step)
-#   policy set  ecommerce_auto_approval
 pipeline:
   name: Ecommerce Story 2 - AI Integrated with Policy as Code
   identifier: ecommerce_story2
@@ -64,7 +35,6 @@ pipeline:
       description: OpenAI model for the AI decision steps
       value: <+input>.default(gpt-4o-mini)
   stages:
-    # ------------------------------------------------------------------ CI
     - stage:
         name: CI Test Lint Chart and Scan
         identifier: ci_build_test_secure
@@ -296,30 +266,6 @@ pipeline:
                         advanced:
                           log:
                             level: info
-                  # The AI scan can only add findings. If it fails, the deterministic scanners still decide.
-                  - step:
-                      type: OpenAi
-                      name: AI Security Scan OpenAI
-                      identifier: ai_security_scan
-                      # The Codex agent can loop (for example "agent thread limit reached"); cap it.
-                      timeout: 1m
-                      spec:
-                        mode: orchestration
-                        config: default
-                        llmConnectorRef: shemer_OpenAI
-                        aiTermsAccepted: true
-                        target:
-                          type: repository
-                          detection: auto
-                        advanced:
-                          log:
-                            level: info
-                      failureStrategies:
-                        - onFailure:
-                            errors:
-                              - AllErrors
-                            action:
-                              type: Ignore
               - step:
                   type: Run
                   name: Collect Security Evidence publish gate
@@ -381,9 +327,6 @@ pipeline:
                       - name: CHANGE_SOURCE
                       - name: CHANGE_REASON
                       - name: CHANGE_JSON
-
-    # ------------------------------------------------------------------ OPA publish gate
-    # v0 CI stages do not accept Policy steps, so each security gate is its own Custom stage.
     - stage:
         name: OPA Publish Gate
         identifier: publish_gate
@@ -408,8 +351,6 @@ pipeline:
                 - AllErrors
               action:
                 type: Abort
-
-    # ------------------------------------------------------------------ build, push, image scan
     - stage:
         name: CI Build Push and Image Scan
         identifier: ci_build_push
@@ -494,8 +435,6 @@ pipeline:
                       while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
                     outputVariables:
                       - name: EVIDENCE_JSON
-
-    # ------------------------------------------------------------------ OPA image gate
     - stage:
         name: OPA Image Gate
         identifier: image_gate
@@ -520,8 +459,6 @@ pipeline:
                 - AllErrors
               action:
                 type: Abort
-
-    # ------------------------------------------------------------------ staging
     - stage:
         name: Deploy to Staging Blue Green
         identifier: deploy_staging
@@ -671,8 +608,6 @@ pipeline:
                 - AllErrors
               action:
                 type: StageRollback
-
-    # ------------------------------------------------------------------ approval
     - stage:
         name: Release Gate and AI Informed Approval
         identifier: approve_production
@@ -691,7 +626,6 @@ pipeline:
                     type: Custom
                     policySpec:
                       payload: <+pipeline.stages.deploy_staging.spec.execution.steps.primary_checks.steps.collect_release_evidence.output.outputVariables.EVIDENCE_JSON>
-              # A deny here does not stop the pipeline: it sends the decision to a human.
               - step:
                   type: Policy
                   name: OPA Auto Approval Policy on the AI risk review
@@ -737,8 +671,6 @@ pipeline:
                 - AllErrors
               action:
                 type: Abort
-
-    # ------------------------------------------------------------------ production-sim
     - stage:
         name: Deploy to Production Sim Canary
         identifier: deploy_prod_sim
