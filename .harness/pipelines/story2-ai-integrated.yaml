@@ -357,6 +357,19 @@ pipeline:
                       - name: CHANGE_SOURCE
                       - name: CHANGE_REASON
                       - name: CHANGE_JSON
+              - step:
+                  type: Agent
+                  name: Autofix Agent
+                  identifier: autofix_agent
+                  spec:
+                    agentName: autofix
+                    agentSettings: '{"llmConnector":"account.harnessAnthropic","gitConnector":"shemer_github_account","repo":"harness-ecommerce-delivery-demo","branch":"main","executionId":"<+pipeline.executionId>"}'
+                  failureStrategies:
+                    - onFailure:
+                        errors:
+                          - AllErrors
+                        action:
+                          type: Ignore
     - stage:
         name: OPA Publish Gate
         identifier: publish_gate
