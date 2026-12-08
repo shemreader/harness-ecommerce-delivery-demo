@@ -6,7 +6,7 @@ Project: `shemer_test` (organization `default`). Identifiers only. No secret val
 
 | Type | Identifier | Storage | Validation | Notes |
 |---|---|---|---|---|
-| Pipeline | `ecommerce_delivery_demo` | Inline | Accepted by the tenant on create | CI stage `Build_Test` (Lint, Tests_Coverage, Build_and_Push). No STO, CD or approval stages yet. |
+| Pipeline | `ecommerce_delivery_demo` | Inline | Accepted by the tenant on create | CI stage `Build_Test` (Lint, Tests_Coverage, Build_and_Push). No STO, CD or approval stages yet. Repo file removed; the Harness copy is still to be deleted. |
 
 ## Referenced, not created
 

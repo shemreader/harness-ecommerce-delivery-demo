@@ -40,7 +40,7 @@ exist. The values were not read. The plan's separate per-purpose secrets are not
 
 | Item | Status | Evidence |
 |---|---|---|
-| CI pipeline (Build and Run steps, BuildAndPushDockerRegistry) | AVAILABLE | Pipeline `ecommerce_delivery_demo` accepted by the tenant |
+| CI pipeline (Build and Run steps, BuildAndPushDockerRegistry) | AVAILABLE | Pipeline `ecommerce_delivery_demo` accepted by the tenant (since removed from the repo) |
 | CD (Deployment stages, Kubernetes) | NOT-VERIFIED | No deploy stage created yet |
 | STO (Semgrep step) | NOT-VERIFIED | The STO step YAML was not confirmed in the tenant schema |
 | Approval step | NOT-VERIFIED | Not created yet |

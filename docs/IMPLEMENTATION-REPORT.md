@@ -21,7 +21,7 @@ project `shemer_test` (org `default`).
 | Scenario reset | `reset-scenario.sh` | PASS. Seeded branches deleted. Only `main` remains. |
 | Shell syntax | `bash -n scripts/*.sh` | PASS. shellcheck not installed, so not run. |
 | Pipeline YAML parses | Python YAML load | PASS |
-| Pipeline accepted by the tenant | `harness_create` pipeline `ecommerce_delivery_demo` | PASS. Created inline in `shemer_test`. |
+| Pipeline accepted by the tenant | `harness_create` pipeline `ecommerce_delivery_demo` | PASS. Created inline in `shemer_test`. The repo file has since been removed. |
 | Git connector | `test_connection` on `shemer_github` | SUCCESS after the token was fixed |
 | Registry connector | `test_connection` on `ahemer_ghcr` | SUCCESS after the token was fixed |
 | Git connector 2 | `test_connection` on `teraskyint` | SUCCESS |
