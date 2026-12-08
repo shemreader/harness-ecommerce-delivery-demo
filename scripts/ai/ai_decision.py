@@ -18,6 +18,8 @@ Commands:
                       the same validator. The fix is saved as a patch for a human to merge.
   change-risk         Rate the release risk of the change (low, medium, high).
   canary-verdict      Compare canary traffic with the baseline and recommend promote or rollback.
+  security-review     Bounded AI review of the app source. Its severity counts are scanner evidence
+                      for the OPA security gate: the AI can add findings, never remove them.
 
 Environment:
   OPENAI_API_KEY   required for a live verdict (without it every command uses its fallback)
@@ -73,6 +75,10 @@ SECURITY_KEYWORDS = (
 )
 
 MAX_AUTOFIX_LINES = 120
+
+SEVERITIES = ("critical", "high", "medium", "low")
+REVIEW_DIR = ROOT / "app"
+MAX_REVIEW_CHARS = 60000
 
 
 class LLMError(RuntimeError):
@@ -493,6 +499,68 @@ def cmd_canary_verdict(args: argparse.Namespace) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- security review
+
+
+def review_sources() -> str:
+    sources, total = [], 0
+    for path in sorted(REVIEW_DIR.rglob("*.py")):
+        text = path.read_text(errors="ignore")
+        if total + len(text) > MAX_REVIEW_CHARS:
+            break
+        sources.append(f"### FILE: {path.relative_to(ROOT)}\n{text}")
+        total += len(text)
+    return "\n".join(sources)
+
+
+def normalize_findings(result: dict) -> list[dict]:
+    raw = result.get("findings")
+    if not isinstance(raw, list):
+        raise LLMError("findings is not a list")
+    findings = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        severity = str(item.get("severity", "")).lower()
+        if severity not in SEVERITIES:
+            severity = "high"
+        findings.append(
+            {
+                "severity": severity,
+                "file": safe_text(item.get("file", ""), 200),
+                "title": safe_text(item.get("title", "")),
+            }
+        )
+    return findings
+
+
+def cmd_security_review(args: argparse.Namespace) -> int:
+    counts: dict[str, int | None] = dict.fromkeys(SEVERITIES)
+    findings: list[dict] = []
+    source = "fallback"
+    try:
+        findings = normalize_findings(
+            llm_json(
+                "You are an application security reviewer for an ecommerce checkout API written "
+                "in Python. Report only issues with a concrete exploit path: injection, broken "
+                "authentication or authorization, secrets in code, unsafe deserialization, path "
+                "traversal, SSRF, unsafe subprocess or eval, insecure defaults. Do not report "
+                "style or theoretical issues. Reply with JSON: "
+                '{"findings": [{"severity": "critical|high|medium|low", "file": "<path>", '
+                '"title": "<one sentence>"}]} and an empty list when there is nothing to report.',
+                "SOURCE:\n" + review_sources(),
+            )
+        )
+        counts = {s: sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES}
+        source = "llm"
+    except LLMError as exc:
+        print(f"AI unavailable, no security review: {exc}")
+
+    write_report(args.out, {"source": source, "counts": counts, "findings": findings})
+    write_outputs({s.upper(): "null" if counts[s] is None else counts[s] for s in SEVERITIES})
+    return 0
+
+
 # --------------------------------------------------------------------------- main
 
 
@@ -521,6 +589,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--canary", required=True)
     p.add_argument("--out", default="reports/canary-verdict.json")
     p.set_defaults(func=cmd_canary_verdict)
+
+    p = sub.add_parser("security-review")
+    p.add_argument("--out", default="reports/ai-security-review.json")
+    p.set_defaults(func=cmd_security_review)
 
     args = parser.parse_args(argv)
     return args.func(args)

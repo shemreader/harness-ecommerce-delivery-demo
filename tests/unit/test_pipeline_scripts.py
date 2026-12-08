@@ -140,6 +140,42 @@ def test_canary_verdict_uses_model(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "v.json").read_text())["verdict"] == "promote"
 
 
+# ---------------------------------------------------------------- AI security review
+
+
+def test_security_review_without_key_reports_null_counts(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    out_file = tmp_path / "out.txt"
+    monkeypatch.setenv("HARNESS_OUTPUT_FILE", str(out_file))
+    ai.main(["security-review", "--out", str(tmp_path / "r.json")])
+    assert json.loads((tmp_path / "r.json").read_text())["source"] == "fallback"
+    assert "CRITICAL=null" in out_file.read_text()
+
+
+def test_security_review_counts_findings_by_severity(tmp_path, monkeypatch):
+    findings = [
+        {"severity": "critical", "file": "app/main.py", "title": "SQL built from input"},
+        {"severity": "medium", "file": "app/main.py", "title": "verbose error"},
+        {"severity": "unsure", "file": "app/x.py", "title": "unknown level"},
+    ]
+    monkeypatch.setattr(ai, "llm_json", lambda s, u: {"findings": findings})
+    out_file = tmp_path / "out.txt"
+    monkeypatch.setenv("HARNESS_OUTPUT_FILE", str(out_file))
+    ai.main(["security-review", "--out", str(tmp_path / "r.json")])
+    report = json.loads((tmp_path / "r.json").read_text())
+    assert report["counts"] == {"critical": 1, "high": 1, "medium": 1, "low": 0}
+    outputs = out_file.read_text()
+    assert "CRITICAL=1" in outputs and "HIGH=1" in outputs and "LOW=0" in outputs
+
+
+def test_security_review_rejects_malformed_findings(tmp_path, monkeypatch):
+    monkeypatch.setattr(ai, "llm_json", lambda s, u: {"findings": "none"})
+    monkeypatch.setenv("HARNESS_OUTPUT_FILE", str(tmp_path / "out.txt"))
+    ai.main(["security-review", "--out", str(tmp_path / "r.json")])
+    assert json.loads((tmp_path / "r.json").read_text())["source"] == "fallback"
+    assert "HIGH=null" in (tmp_path / "out.txt").read_text()
+
+
 # ---------------------------------------------------------------- evidence
 
 

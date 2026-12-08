@@ -268,6 +268,35 @@ pipeline:
                             level: info
               - step:
                   type: Run
+                  name: AI Security Review bounded
+                  identifier: ai_security_review
+                  timeout: 5m
+                  spec:
+                    connectorRef: account.Docker_Hub_Public
+                    image: python:3.12
+                    shell: Bash
+                    envVariables:
+                      OPENAI_API_KEY: <+secrets.getValue("openai_key")>
+                      OPENAI_MODEL: <+pipeline.variables.ai_model>
+                    command: |-
+                      set -euo pipefail
+                      OUT=$(mktemp)
+                      HARNESS_OUTPUT_FILE="$OUT" python3 scripts/ai/ai_decision.py security-review
+                      # v0 output variables are read from shell variables.
+                      while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+                    outputVariables:
+                      - name: CRITICAL
+                      - name: HIGH
+                      - name: MEDIUM
+                      - name: LOW
+                  failureStrategies:
+                    - onFailure:
+                        errors:
+                          - AllErrors
+                        action:
+                          type: Ignore
+              - step:
+                  type: Run
                   name: Collect Security Evidence publish gate
                   identifier: collect_publish_evidence
                   spec:
@@ -291,10 +320,10 @@ pipeline:
                       SCAN_OSV_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.HIGH>
                       SCAN_OSV_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.MEDIUM>
                       SCAN_OSV_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.LOW>
-                      SCAN_AI_SECURITY_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_scan.output.outputVariables.CRITICAL>
-                      SCAN_AI_SECURITY_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_scan.output.outputVariables.HIGH>
-                      SCAN_AI_SECURITY_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_scan.output.outputVariables.MEDIUM>
-                      SCAN_AI_SECURITY_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_scan.output.outputVariables.LOW>
+                      SCAN_AI_SECURITY_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_review.output.outputVariables.CRITICAL>
+                      SCAN_AI_SECURITY_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_review.output.outputVariables.HIGH>
+                      SCAN_AI_SECURITY_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_review.output.outputVariables.MEDIUM>
+                      SCAN_AI_SECURITY_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_review.output.outputVariables.LOW>
                     command: |-
                       set -euo pipefail
                       OUT=$(mktemp)
