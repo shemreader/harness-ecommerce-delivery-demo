@@ -51,7 +51,7 @@ pipeline:
             type: KubernetesDirect
             spec:
               connectorRef: k8s_cluster
-              namespace: ecommerce-ci
+              namespace: harness-delegate-ng
               automountServiceAccountToken: true
               nodeSelector: {}
               os: Linux
@@ -390,7 +390,7 @@ pipeline:
             type: KubernetesDirect
             spec:
               connectorRef: k8s_cluster
-              namespace: ecommerce-ci
+              namespace: harness-delegate-ng
               automountServiceAccountToken: true
               nodeSelector: {}
               os: Linux

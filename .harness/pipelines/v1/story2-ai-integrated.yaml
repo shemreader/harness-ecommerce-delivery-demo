@@ -62,7 +62,7 @@ pipeline:
       runtime:
         kubernetes:
           connector: k8s_cluster
-          namespace: ecommerce-ci
+          namespace: harness-delegate-ng
       platform:
         os: linux
         arch: amd64
