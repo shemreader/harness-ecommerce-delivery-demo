@@ -10,6 +10,7 @@ pipeline:
     ci:
       codebase:
         connectorRef: shemer_github_account
+        repoName: harness-ecommerce-delivery-demo
         build:
           type: branch
           spec:
@@ -526,6 +527,7 @@ pipeline:
                         identifier: clone
                         spec:
                           connectorRef: shemer_github_account
+                          repoName: harness-ecommerce-delivery-demo
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha
@@ -568,6 +570,7 @@ pipeline:
                         identifier: clone
                         spec:
                           connectorRef: shemer_github_account
+                          repoName: harness-ecommerce-delivery-demo
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha
@@ -731,6 +734,7 @@ pipeline:
                         identifier: clone
                         spec:
                           connectorRef: shemer_github_account
+                          repoName: harness-ecommerce-delivery-demo
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha
@@ -779,6 +783,7 @@ pipeline:
                         identifier: clone
                         spec:
                           connectorRef: shemer_github_account
+                          repoName: harness-ecommerce-delivery-demo
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha
@@ -874,6 +879,7 @@ pipeline:
                         identifier: clone
                         spec:
                           connectorRef: shemer_github_account
+                          repoName: harness-ecommerce-delivery-demo
                           cloneDirectory: /harness/src
                           build:
                             type: commitSha

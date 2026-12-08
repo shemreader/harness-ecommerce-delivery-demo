@@ -26,6 +26,7 @@ service:
                 type: Github
                 spec:
                   connectorRef: shemer_github_account
+                  repoName: harness-ecommerce-delivery-demo
                   gitFetchType: Commit
                   commitId: <+codebase.commitSha>
                   folderPath: deploy/helm/ecommerce-api
