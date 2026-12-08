@@ -301,6 +301,8 @@ pipeline:
                       type: OpenAi
                       name: AI Security Scan OpenAI
                       identifier: ai_security_scan
+                      # The Codex agent can loop (for example "agent thread limit reached"); cap it.
+                      timeout: 10m
                       spec:
                         mode: orchestration
                         config: default
