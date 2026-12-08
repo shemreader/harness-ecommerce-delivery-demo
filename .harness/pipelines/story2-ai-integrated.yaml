@@ -305,6 +305,7 @@ pipeline:
                         mode: orchestration
                         config: default
                         llmConnectorRef: shemer_OpenAI
+                        aiTermsAccepted: true
                         target:
                           type: repository
                           detection: auto
