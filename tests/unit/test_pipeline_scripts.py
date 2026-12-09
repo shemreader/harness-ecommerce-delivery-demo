@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -53,6 +54,44 @@ def test_autofix_rejects_huge_patch():
 
 def test_autofix_rejects_empty_patch():
     assert ai.autofix_violations("not a diff")
+
+
+PRICING_BUG = "x = 1\nif subtotal > LIMIT:\n    pass\ny = 2\n"
+
+
+def git_workspace(tmp_path: Path) -> Path:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "pricing.py").write_text(PRICING_BUG)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "--- a/app/pricing.py\n+++ b/app/pricing.py\n@@ -1,4 +1,4 @@\n",
+        # Paths without a/ b/ prefixes and a wrong hunk count, as models often write them.
+        "--- app/pricing.py\n+++ app/pricing.py\n@@ -2,9 +2,9 @@\n",
+    ],
+)
+def test_apply_patch_accepts_model_style_diffs(tmp_path, header):
+    work = git_workspace(tmp_path)
+    patch = work / "fix.patch"
+    patch.write_text(
+        header + " x = 1\n-if subtotal > LIMIT:\n+if subtotal >= LIMIT:\n     pass\n y = 2\n"
+    )
+    assert ai.apply_patch(patch, cwd=work)
+    assert "subtotal >= LIMIT" in (work / "app" / "pricing.py").read_text()
+    assert ai.apply_patch(patch, reverse=True, cwd=work)
+    assert (work / "app" / "pricing.py").read_text() == PRICING_BUG
+
+
+def test_apply_patch_refuses_a_patch_that_does_not_match(tmp_path):
+    work = git_workspace(tmp_path)
+    patch = work / "fix.patch"
+    patch.write_text("--- a/app/pricing.py\n+++ b/app/pricing.py\n@@ -1 +1 @@\n-nope\n+yes\n")
+    assert not ai.apply_patch(patch, cwd=work)
+    assert (work / "app" / "pricing.py").read_text() == PRICING_BUG
 
 
 def test_manifest_fix_allows_probe_path_change():

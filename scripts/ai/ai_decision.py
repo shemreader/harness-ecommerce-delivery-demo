@@ -218,9 +218,18 @@ def strip_fences(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.strip().startswith("```"))
 
 
-def apply_patch(patch_path: Path, reverse: bool = False) -> bool:
-    args = ["apply", "--whitespace=nowarn"] + (["-R"] if reverse else []) + [str(patch_path)]
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True).returncode == 0
+def apply_patch(patch_path: Path, reverse: bool = False, cwd: Path = ROOT) -> bool:
+    # Models write both "a/app/x.py" and "app/x.py" paths, and often wrong hunk line counts.
+    error = ""
+    for strip in ("-p1", "-p0"):
+        args = ["apply", "--recount", "--whitespace=nowarn", strip]
+        args += (["-R"] if reverse else []) + [str(patch_path.resolve())]
+        proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+        if proc.returncode == 0:
+            return True
+        error = proc.stderr.strip()
+    print(f"git apply failed: {error}")
+    return False
 
 
 # --------------------------------------------------------------------------- autofix
@@ -279,7 +288,8 @@ def cmd_autofix(args: argparse.Namespace) -> int:
         )
         return 0
     if not apply_patch(out):
-        print("Autofix patch did not apply cleanly. The final test run decides.")
+        print("Autofix patch did not apply cleanly. The final test run decides. Patch:")
+        print(patch)
         write_outputs(
             {"AUTOFIX_STATUS": "failed", "AUTOFIX_LINES": lines, "AUTOFIX_DIAGNOSIS": diagnosis}
         )
