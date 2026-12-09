@@ -63,7 +63,58 @@ def git_workspace(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "pricing.py").write_text(PRICING_BUG)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_pricing.py").write_text("assert True\n")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     return tmp_path
+
+
+def fix_edit(**overrides) -> dict:
+    return {
+        "file": "app/pricing.py",
+        "find": "if subtotal > LIMIT:",
+        "replace": "if subtotal >= LIMIT:",
+    } | overrides
+
+
+def test_apply_edits_fixes_the_source_and_returns_a_git_diff(tmp_path):
+    work = git_workspace(tmp_path)
+    status, patch, problems = ai.apply_edits([fix_edit()], cwd=work)
+    assert (status, problems) == ("applied", [])
+    assert "subtotal >= LIMIT" in (work / "app" / "pricing.py").read_text()
+    assert "-if subtotal > LIMIT:\n+if subtotal >= LIMIT:" in patch
+    assert ai.patch_files(patch) == ["app/pricing.py"]
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        (fix_edit(file="tests/test_pricing.py"), "protected path"),
+        (fix_edit(file="app/new_module.py"), "not a tracked file"),
+    ],
+)
+def test_apply_edits_rejects_files_outside_the_allowed_source(tmp_path, edit, expected):
+    work = git_workspace(tmp_path)
+    status, _, problems = ai.apply_edits([edit], cwd=work)
+    assert status == "rejected"
+    assert expected in problems[0]
+    assert (work / "app" / "pricing.py").read_text() == PRICING_BUG
+
+
+# Missing, empty, blank, and present twice (" = " is in "x = 1" and "y = 2").
+@pytest.mark.parametrize("find", ["nope", "", "    ", " = "])
+def test_apply_edits_fails_without_changing_anything_when_the_text_is_not_unique(tmp_path, find):
+    work = git_workspace(tmp_path)
+    edits = [fix_edit(), fix_edit(find=find)]
+    status, patch, _ = ai.apply_edits(edits, cwd=work)
+    assert (status, patch) == ("failed", "")
+    assert (work / "app" / "pricing.py").read_text() == PRICING_BUG
+
+
+@pytest.mark.parametrize("edits", [None, [], "patch", ["not an object"]])
+def test_apply_edits_rejects_a_reply_without_edits(tmp_path, edits):
+    work = git_workspace(tmp_path)
+    assert ai.apply_edits(edits, cwd=work)[0] == "rejected"
 
 
 @pytest.mark.parametrize(

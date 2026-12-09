@@ -149,8 +149,8 @@ def llm_json(system: str, user: str) -> dict:
     return result
 
 
-def git(*args: str, check: bool = False) -> str:
-    proc = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=check)
+def git(*args: str, check: bool = False, cwd: Path = ROOT) -> str:
+    proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=check)
     return proc.stdout
 
 
@@ -232,6 +232,50 @@ def apply_patch(patch_path: Path, reverse: bool = False, cwd: Path = ROOT) -> bo
     return False
 
 
+def apply_edits(edits: object, cwd: Path = ROOT) -> tuple[str, str, list[str]]:
+    """Apply exact find/replace edits to tracked source files: (status, git diff, problems).
+
+    The model names the text to replace instead of writing a unified diff, which small models
+    get wrong. The diff is produced by git, and the usual guardrails judge it.
+    """
+    if not isinstance(edits, list) or not edits or not all(isinstance(e, dict) for e in edits):
+        return "rejected", "", ["the model returned no edits"]
+    tracked = set(git("ls-files", cwd=cwd).split())
+    problems = []
+    for edit in edits:
+        path = str(edit.get("file", ""))
+        if path not in tracked:
+            problems.append(f"not a tracked file: {path}")
+        elif path.startswith(AUTOFIX_PROTECTED) or Path(path).name.startswith("test_"):
+            problems.append(f"protected path: {path}")
+        elif not path.endswith(".py"):
+            problems.append(f"not a Python source file: {path}")
+    if problems:
+        return "rejected", "", problems
+
+    changed: list[str] = []
+    for edit in edits:
+        path, find = str(edit["file"]), str(edit.get("find", ""))
+        target = cwd / path
+        text = target.read_text()
+        if not find.strip() or text.count(find) != 1:
+            if changed:
+                git("checkout", "--", *changed, cwd=cwd)
+            return "failed", "", [f"the text to replace is not found exactly once in {path}"]
+        target.write_text(text.replace(find, str(edit.get("replace", "")), 1))
+        if path not in changed:
+            changed.append(path)
+
+    patch = git("diff", "--", *changed, cwd=cwd)
+    if not patch.strip():
+        return "failed", "", ["the edits changed nothing"]
+    problems = autofix_violations(patch)
+    if problems:
+        git("checkout", "--", *changed, cwd=cwd)
+        return "rejected", patch, problems
+    return "applied", patch, []
+
+
 # --------------------------------------------------------------------------- autofix
 
 
@@ -258,9 +302,10 @@ def cmd_autofix(args: argparse.Namespace) -> int:
     try:
         result = llm_json(
             "You are a CI repair agent. Fix the application SOURCE so the failing tests pass. "
-            "Never change tests, configuration or dependencies. Reply with JSON: "
-            '{"diagnosis": "<one sentence>", "patch": "<unified diff, git apply format, '
-            'paths relative to the repo root>"}',
+            "Never change tests, configuration or dependencies. Make the smallest change. "
+            'Reply with JSON: {"diagnosis": "<one sentence>", "edits": [{"file": "<path as in '
+            'the FILE headers>", "find": "<exact text copied from that file, unique in it>", '
+            '"replace": "<the corrected text>"}]}',
             "PYTEST LOG (tail):\n" + log + "\n\nSOURCE:\n" + "\n".join(sources),
         )
     except LLMError as exc:
@@ -274,29 +319,21 @@ def cmd_autofix(args: argparse.Namespace) -> int:
         )
         return 0
 
-    patch = strip_fences(str(result.get("patch", ""))).strip() + "\n"
     diagnosis = safe_text(result.get("diagnosis", ""))
+    status, patch, problems = apply_edits(result.get("edits"))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(patch)
     lines = changed_line_count(patch)
 
-    problems = autofix_violations(patch)
-    if problems:
+    if status == "rejected":
         print("Autofix REJECTED by guardrails: " + "; ".join(problems))
-        write_outputs(
-            {"AUTOFIX_STATUS": "rejected", "AUTOFIX_LINES": lines, "AUTOFIX_DIAGNOSIS": diagnosis}
-        )
-        return 0
-    if not apply_patch(out):
-        print("Autofix patch did not apply cleanly. The final test run decides. Patch:")
-        print(patch)
-        write_outputs(
-            {"AUTOFIX_STATUS": "failed", "AUTOFIX_LINES": lines, "AUTOFIX_DIAGNOSIS": diagnosis}
-        )
-        return 0
-    print(f"Autofix applied to the workspace ({lines} changed lines): {diagnosis}")
+    elif status == "failed":
+        print("Autofix edits did not apply. The final test run decides: " + "; ".join(problems))
+        print(json.dumps(result.get("edits"), indent=2)[:4000])
+    else:
+        print(f"Autofix applied to the workspace ({lines} changed lines): {diagnosis}")
     write_outputs(
-        {"AUTOFIX_STATUS": "applied", "AUTOFIX_LINES": lines, "AUTOFIX_DIAGNOSIS": diagnosis}
+        {"AUTOFIX_STATUS": status, "AUTOFIX_LINES": lines, "AUTOFIX_DIAGNOSIS": diagnosis}
     )
     return 0
 
