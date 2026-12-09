@@ -1,0 +1,827 @@
+# Harness YAML v1 conversion of ../story2-ai-integrated.yaml (v0). The v0 file is the source; this file is not
+# saved in Harness. Same stages, steps, scripts, gates and identifiers as v0, except:
+#
+#   - Output variables: v1 reads them from $HARNESS_OUTPUT_FILE, v0 from shell variables. Each step
+#     with outputs ends with one line that writes its output variables to that file.
+#   - Deploy stages: v0 runs the probe step groups in their own containers (stepGroupInfra) and the
+#     K8s deploy steps as delegate tasks. v1 step groups have no infrastructure field, so the
+#     namespace is the stage runtime and the whole stage runs on Kubernetes. In this account that
+#     is the v1 deploy-stage limitation (Harness builds the deploy pod with empty images).
+#   - Production-sim: v0 "useFromStage: deploy_staging" has no v1 field; the stage names the same
+#     service (ecommerce_api), which resolves to the same image tag and chart commit.
+#   - Blue-green swap: v0 skipDryRun has no v1 input. The rollback swap takes the service names
+#     from rollback.data, as in the Harness v1 blue-green example.
+#   - Pipeline variables are v1 inputs (<+inputs.x>). Other expressions are kept as in v0.
+#   - Autofix Agent: v0 Agent step -> v1 "agent:" step. Its settings JSON is passed as "with:"
+#     inputs under the same key names; the v1 input names for this agent are not verified.
+pipeline:
+  id: ecommerce_story2_v1
+  name: Ecommerce Story 2 - AI Integrated with Policy as Code (v1)
+  description: 'Story 1 plus AI for non-deterministic decisions: test autofix, chart remediation, AI security scan, AI release-risk review feeding OPA auto-approval, and AI canary analysis inside OPA hard rails.'
+  tags:
+    demo: story2-ai-integrated
+  inputs:
+    ref:
+      type: string
+      description: Branch to build
+      required: true
+      default: main
+    change_freeze:
+      type: string
+      description: Simulate a change freeze. The release gate then blocks production-sim.
+      required: true
+      default: 'false'
+      enum:
+      - 'true'
+      - 'false'
+    ghcr_username:
+      type: string
+      description: GHCR user for the Trivy image pull
+      value: shemreader
+    ai_model:
+      type: string
+      description: OpenAI model for the AI decision steps
+      default: gpt-4o-mini
+  clone:
+    enabled: true
+    connector: shemer_github_account
+    repo: harness-ecommerce-delivery-demo
+    ref:
+      type: branch
+      name: <+inputs.ref>
+    depth: 50
+  stages:
+  - id: ci_build_test_secure
+    name: CI Test Lint Chart and Scan
+    runtime:
+      kubernetes:
+        connector: k8s_cluster
+        namespace: harness-delegate-ng
+        automount-service-token: true
+    platform:
+      os: linux
+    cache:
+      enabled: true
+      override: true
+      key: <+pipeline.identifier>-pip-{{ checksum "requirements.txt" }}
+      paths:
+      - .harness-cache/pip
+    steps:
+    - id: installDependencies
+      name: Install Dependencies
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        script: |-
+          set -euo pipefail
+          export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
+          mkdir -p "$PIP_CACHE_DIR" reports
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt
+    - id: lint
+      name: Lint ruff
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        script: |-
+          set -euo pipefail
+          export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
+          python3 -m pip install ruff
+          python3 -m ruff check .
+          python3 -m ruff format --check .
+    - id: testInitial
+      name: Initial Test Run non-blocking
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        script: |-
+          mkdir -p reports
+          export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
+          python3 -m pip install -r requirements.txt pytest pytest-cov > reports/pip-install.log 2>&1
+          python3 -m pytest --junitxml=reports/pytest-initial.xml > reports/pytest-initial.log 2>&1
+          echo $? > reports/initial_exit.txt
+          cat reports/pytest-initial.log
+          exit 0
+    - id: aiAutofix
+      name: AI Autofix diagnose and patch failing tests
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        env:
+          OPENAI_API_KEY: <+secrets.getValue("openai_key")>
+          OPENAI_MODEL: <+inputs.ai_model>
+        script: |-
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          OUT=$(mktemp)
+          HARNESS_OUTPUT_FILE="$OUT" python3 scripts/ai/ai_decision.py autofix
+          while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+          # The image is built in the next CI stage from a fresh clone: carry the fix there.
+          AUTOFIX_PATCH_B64=none
+          if [ "$AUTOFIX_STATUS" = applied ]; then
+            AUTOFIX_PATCH_B64=$(base64 -w0 reports/autofix.patch)
+            echo "---- applied autofix (not in Git: open a pull request with it) ----"
+            cat reports/autofix.patch
+          fi
+          # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+          for v in AUTOFIX_STATUS AUTOFIX_LINES AUTOFIX_DIAGNOSIS AUTOFIX_PATCH_B64; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+        output:
+        - name: AUTOFIX_STATUS
+        - name: AUTOFIX_LINES
+        - name: AUTOFIX_DIAGNOSIS
+        - name: AUTOFIX_PATCH_B64
+    - id: testFinal
+      name: Unit and Integration Tests with Coverage Gate
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        script: |-
+          set -euo pipefail
+          mkdir -p reports
+          export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
+          python3 -m pip install -r requirements.txt pytest pytest-cov
+          # fail_under = 80 in pyproject.toml makes this step fail below 80% coverage.
+          python3 -m pytest --junitxml=reports/pytest.xml --cov=app \
+            --cov-report=term-missing --cov-report=json:reports/coverage.json
+          COVERAGE=$(python3 -c 'import json; print(round(json.load(open("reports/coverage.json"))["totals"]["percent_covered"], 2))')
+          TESTS_PASSED=true
+          # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+          for v in COVERAGE TESTS_PASSED; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+        output:
+        - name: COVERAGE
+        - name: TESTS_PASSED
+        report:
+          type: junit
+          paths:
+          - reports/pytest.xml
+    - id: validate_chart_initial
+      name: Helm Chart Check non-blocking
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        script: |-
+          # Helm goes into the shared workspace so the AI remediation step can use it too.
+          HELM_DIR="$PWD/.harness-cache/helm-v3.16.4"
+          [ -x "$HELM_DIR/linux-amd64/helm" ] || { mkdir -p "$HELM_DIR" && curl -fsSL https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz | tar -xz -C "$HELM_DIR"; }
+          export PATH="$HELM_DIR/linux-amd64:$PATH"
+          ./scripts/validate-manifests.sh --json reports/manifests.json
+          exit 0
+    - id: aiManifestRemediation
+      name: AI Manifest Remediation propose and prove a chart fix
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        env:
+          OPENAI_API_KEY: <+secrets.getValue("openai_key")>
+          OPENAI_MODEL: <+inputs.ai_model>
+        script: |-
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          export PATH="$PWD/.harness-cache/helm-v3.16.4/linux-amd64:$PATH"
+          OUT=$(mktemp)
+          HARNESS_OUTPUT_FILE="$OUT" python3 scripts/ai/ai_decision.py manifest-remediate
+          while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+          if [ -s reports/manifest-fix.patch ]; then
+            echo "---- proposed chart fix (merge it through a pull request) ----"
+            cat reports/manifest-fix.patch
+          fi
+          # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+          for v in MANIFEST_FIX_STATUS MANIFEST_FIX_DIAGNOSIS; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+        output:
+        - name: MANIFEST_FIX_STATUS
+        - name: MANIFEST_FIX_DIAGNOSIS
+    - id: validate_chart
+      name: Helm Chart Lint and Security Check
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        script: |-
+          set -euo pipefail
+          HELM_DIR="$PWD/.harness-cache/helm-v3.16.4"
+          [ -x "$HELM_DIR/linux-amd64/helm" ] || { mkdir -p "$HELM_DIR" && curl -fsSL https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz | tar -xz -C "$HELM_DIR"; }
+          export PATH="$HELM_DIR/linux-amd64:$PATH"
+          ./scripts/validate-manifests.sh --json reports/manifests.json
+          MANIFESTS_PASSED=true
+          # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+          for v in MANIFESTS_PASSED; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+        output:
+        - name: MANIFESTS_PASSED
+    - parallel:
+        steps:
+        - id: sast_semgrep
+          name: SAST Semgrep
+          sto:
+            uses: semgrepStep
+            with:
+              mode: orchestration
+              configuration: default
+              type: repository
+              detection: auto
+              log_level: info
+        - id: secret_gitleaks
+          name: Secret Scan Gitleaks
+          sto:
+            uses: gitleaksStep
+            with:
+              mode: orchestration
+              configuration: default
+              type: repository
+              detection: auto
+              log_level: info
+        - id: sast_bandit
+          name: SAST Bandit
+          sto:
+            uses: banditStep
+            with:
+              mode: orchestration
+              configuration: default
+              type: repository
+              detection: auto
+              log_level: info
+        - id: sca_osv
+          name: SCA OSV Scanner
+          sto:
+            uses: osvStep
+            with:
+              mode: orchestration
+              configuration: default
+              type: repository
+              detection: auto
+              log_level: info
+    - id: ai_security_review
+      name: AI Security Review bounded
+      timeout: 5m
+      on-failure:
+        errors: all
+        action: ignore
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        env:
+          OPENAI_API_KEY: <+secrets.getValue("openai_key")>
+          OPENAI_MODEL: <+inputs.ai_model>
+        script: |-
+          set -euo pipefail
+          OUT=$(mktemp)
+          HARNESS_OUTPUT_FILE="$OUT" python3 scripts/ai/ai_decision.py security-review
+          # v0 output variables are read from shell variables.
+          while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+          # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+          for v in CRITICAL HIGH MEDIUM LOW; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+        output:
+        - name: CRITICAL
+        - name: HIGH
+        - name: MEDIUM
+        - name: LOW
+    - id: collect_publish_evidence
+      name: Collect Security Evidence publish gate
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        env:
+          SCAN_SEMGREP_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_semgrep.output.outputVariables.CRITICAL>
+          SCAN_SEMGREP_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_semgrep.output.outputVariables.HIGH>
+          SCAN_SEMGREP_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_semgrep.output.outputVariables.MEDIUM>
+          SCAN_SEMGREP_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_semgrep.output.outputVariables.LOW>
+          SCAN_GITLEAKS_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.secret_gitleaks.output.outputVariables.CRITICAL>
+          SCAN_GITLEAKS_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.secret_gitleaks.output.outputVariables.HIGH>
+          SCAN_GITLEAKS_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.secret_gitleaks.output.outputVariables.MEDIUM>
+          SCAN_GITLEAKS_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.secret_gitleaks.output.outputVariables.LOW>
+          SCAN_BANDIT_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_bandit.output.outputVariables.CRITICAL>
+          SCAN_BANDIT_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_bandit.output.outputVariables.HIGH>
+          SCAN_BANDIT_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_bandit.output.outputVariables.MEDIUM>
+          SCAN_BANDIT_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sast_bandit.output.outputVariables.LOW>
+          SCAN_OSV_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.CRITICAL>
+          SCAN_OSV_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.HIGH>
+          SCAN_OSV_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.MEDIUM>
+          SCAN_OSV_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.sca_osv.output.outputVariables.LOW>
+          SCAN_AI_SECURITY_CRITICAL: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_review.output.outputVariables.CRITICAL>
+          SCAN_AI_SECURITY_HIGH: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_review.output.outputVariables.HIGH>
+          SCAN_AI_SECURITY_MEDIUM: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_review.output.outputVariables.MEDIUM>
+          SCAN_AI_SECURITY_LOW: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.ai_security_review.output.outputVariables.LOW>
+        script: |-
+          set -euo pipefail
+          OUT=$(mktemp)
+          HARNESS_OUTPUT_FILE="$OUT" python3 scripts/evidence.py security --gate publish
+          # v0 output variables are read from shell variables.
+          while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+          # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+          for v in EVIDENCE_JSON; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+        output:
+        - name: EVIDENCE_JSON
+    - id: change_risk
+      name: AI Release Risk Review
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        env:
+          OPENAI_API_KEY: <+secrets.getValue("openai_key")>
+          OPENAI_MODEL: <+inputs.ai_model>
+        script: |-
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          git fetch --quiet origin main:refs/remotes/origin/main || true
+          OUT=$(mktemp)
+          HARNESS_OUTPUT_FILE="$OUT" python3 scripts/ai/ai_decision.py change-risk
+          while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+          # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+          for v in CHANGE_RISK CHANGE_CONFIDENCE CHANGE_SOURCE CHANGE_REASON CHANGE_JSON; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+        output:
+        - name: CHANGE_RISK
+        - name: CHANGE_CONFIDENCE
+        - name: CHANGE_SOURCE
+        - name: CHANGE_REASON
+        - name: CHANGE_JSON
+    - id: autofix_agent
+      name: Autofix Agent
+      on-failure:
+        errors: all
+        action: ignore
+      agent:
+        uses: autofix
+        with:
+          llmConnector: account.harnessAnthropic
+          gitConnector: shemer_github_account
+          repo: harness-ecommerce-delivery-demo
+          branch: main
+          executionId: <+pipeline.executionId>
+  - id: publish_gate
+    name: OPA Publish Gate
+    clone:
+      enabled: false
+    steps:
+    - id: publish_security_gate
+      name: OPA Publish Gate no high findings before the image is pushed
+      timeout: 5m
+      policy:
+        sets:
+        - ecommerce_security_gate
+        payload: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.collect_publish_evidence.output.outputVariables.EVIDENCE_JSON>
+    on-failure:
+      errors: all
+      action: abort
+  - id: ci_build_push
+    name: CI Build Push and Image Scan
+    runtime:
+      kubernetes:
+        connector: k8s_cluster
+        namespace: harness-delegate-ng
+        automount-service-token: true
+    platform:
+      os: linux
+    steps:
+    - id: apply_autofix
+      name: Apply AI Autofix from the test stage
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        env:
+          AUTOFIX_PATCH_B64: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.aiAutofix.output.outputVariables.AUTOFIX_PATCH_B64>
+        script: |-
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          if [ -z "$AUTOFIX_PATCH_B64" ] || [ "$AUTOFIX_PATCH_B64" = none ]; then
+            echo "No autofix to apply."
+            exit 0
+          fi
+          printf '%s' "$AUTOFIX_PATCH_B64" | base64 -d > /tmp/autofix.patch
+          git apply --whitespace=nowarn /tmp/autofix.patch
+          echo "Applied the autofix that passed the blocking test run:"
+          git --no-pager diff --stat
+    - id: build_push_ghcr
+      name: Build and Push to GHCR
+      build:
+        uses: buildAndPushToDocker
+        with:
+          connector: ahemer_ghcr
+          repo: ghcr.io/shemreader/ecommerce-api
+          tags:
+          - <+pipeline.sequenceId>
+          - <+codebase.commitSha>
+          caching: false
+    - id: trivy_image_scan
+      name: Container Scan and SBOM Trivy
+      run:
+        container:
+          image: aquasec/trivy:0.58.1
+          connector: account.Docker_Hub_Public
+        shell: sh
+        env:
+          TRIVY_USERNAME: <+inputs.ghcr_username>
+          TRIVY_PASSWORD: <+secrets.getValue("shemer_git_token")>
+        script: |-
+          set -eu
+          mkdir -p reports
+          IMAGE="ghcr.io/shemreader/ecommerce-api:<+pipeline.sequenceId>"
+          trivy image --scanners vuln --ignore-unfixed --list-all-pkgs --format json --output reports/trivy.json "$IMAGE"
+          trivy convert --format table --severity CRITICAL,HIGH reports/trivy.json
+          # SBOM (replaces the SCS SBOM step, which this account is not licensed for).
+          trivy convert --format cyclonedx --output reports/sbom.cdx.json reports/trivy.json
+          echo "SBOM written to reports/sbom.cdx.json"
+    - id: collect_deploy_evidence
+      name: Collect Security Evidence image gate
+      run:
+        container:
+          image: python:3.12
+          connector: account.Docker_Hub_Public
+        shell: bash
+        script: |-
+          set -euo pipefail
+          OUT=$(mktemp)
+          HARNESS_OUTPUT_FILE="$OUT" python3 scripts/evidence.py security --gate deploy --trivy-report reports/trivy.json
+          # v0 output variables are read from shell variables.
+          while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+          # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+          for v in EVIDENCE_JSON; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+        output:
+        - name: EVIDENCE_JSON
+  - id: image_gate
+    name: OPA Image Gate
+    clone:
+      enabled: false
+    steps:
+    - id: deploy_security_gate
+      name: OPA Image Gate no fixable critical CVEs before any deploy
+      timeout: 5m
+      policy:
+        sets:
+        - ecommerce_security_gate
+        payload: <+pipeline.stages.ci_build_push.spec.execution.steps.collect_deploy_evidence.output.outputVariables.EVIDENCE_JSON>
+    on-failure:
+      errors: all
+      action: abort
+  - id: deploy_staging
+    name: Deploy to Staging Blue Green
+    service: ecommerce_api
+    environment:
+      id: demo_staging
+      deploy-to: k8s_staging
+    runtime:
+      kubernetes:
+        connector: k8s_cluster
+        namespace: ecommerce-staging
+    clone:
+      enabled: false
+    steps:
+    - id: bgDeploy
+      name: Blue Green Deploy to the stage color
+      timeout: 10m
+      template:
+        uses: k8sBlueGreenDeployStep
+        with:
+          skip_dry_run: false
+          pruning: false
+    - group:
+        id: stage_checks
+        name: Stage Service Checks
+        steps:
+        - id: clone
+          name: Clone repo
+          clone:
+            connector: shemer_github_account
+            repo: harness-ecommerce-delivery-demo
+            clonedir: /harness/src
+            ref:
+              type: commit
+              sha: <+codebase.commitSha>
+        - id: smoke_stage
+          name: Smoke Test stage service before the swap
+          run:
+            container:
+              image: python:3.12
+              connector: account.Docker_Hub_Public
+            shell: bash
+            script: |-
+              set -euo pipefail
+              cd /harness/src && mkdir -p reports
+              python3 scripts/probe.py --base http://ecommerce-api-stage --requests 6 --require-success
+              STAGE_SMOKE_PASSED=true
+              # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+              for v in STAGE_SMOKE_PASSED; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+            output:
+            - name: STAGE_SMOKE_PASSED
+    - id: bgSwap
+      name: Swap primary and stage services
+      timeout: 10m
+      template:
+        uses: k8sBlueGreenSwapServicesSelectorsStep
+    - group:
+        id: primary_checks
+        name: Primary Service Checks
+        steps:
+        - id: clone
+          name: Clone repo
+          clone:
+            connector: shemer_github_account
+            repo: harness-ecommerce-delivery-demo
+            clonedir: /harness/src
+            ref:
+              type: commit
+              sha: <+codebase.commitSha>
+        - id: smoke_primary
+          name: Smoke Test and Traffic Probe primary service
+          run:
+            container:
+              image: python:3.12
+              connector: account.Docker_Hub_Public
+            shell: bash
+            script: |-
+              set -euo pipefail
+              cd /harness/src && mkdir -p reports
+              python3 scripts/probe.py --base http://ecommerce-api --requests 6 --require-success
+              # Reference traffic profile of this image, used by the canary gate on the first
+              # production-sim deployment (when there is no stable version to compare with).
+              python3 scripts/probe.py --base http://ecommerce-api --requests 120 --out reports/staging-probe.json
+              # Full summary, per-endpoint data included: the AI canary analysis reads it.
+              STAGING_PROBE_JSON=$(python3 -c 'import json; print(json.dumps(json.load(open("reports/staging-probe.json")), separators=(",", ":")))')
+              SMOKE_PASSED=true
+              # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+              for v in SMOKE_PASSED STAGING_PROBE_JSON; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+            output:
+            - name: SMOKE_PASSED
+            - name: STAGING_PROBE_JSON
+        - id: collect_release_evidence
+          name: Collect Release Evidence for production-sim
+          run:
+            container:
+              image: python:3.12
+              connector: account.Docker_Hub_Public
+            shell: bash
+            env:
+              TARGET_NAMESPACE: ecommerce-production-sim
+              TARGET_ENV: demo_production_sim
+              ARTIFACT_TAG: <+pipeline.sequenceId>
+              ARTIFACT_COMMIT: <+codebase.commitSha>
+              TESTS_PASSED: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.TESTS_PASSED>
+              COVERAGE: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.COVERAGE>
+              MANIFESTS_PASSED: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.validate_chart.output.outputVariables.MANIFESTS_PASSED>
+              PUBLISH_GATE_STATUS: <+pipeline.stages.publish_gate.spec.execution.steps.publish_security_gate.status>
+              DEPLOY_GATE_STATUS: <+pipeline.stages.image_gate.spec.execution.steps.deploy_security_gate.status>
+              SMOKE_PASSED: <+pipeline.stages.deploy_staging.spec.execution.steps.primary_checks.steps.smoke_primary.output.outputVariables.SMOKE_PASSED>
+              STAGE_SMOKE_PASSED: <+pipeline.stages.deploy_staging.spec.execution.steps.stage_checks.steps.smoke_stage.output.outputVariables.STAGE_SMOKE_PASSED>
+              FREEZE_ACTIVE: <+inputs.change_freeze>
+            script: |-
+              set -euo pipefail
+              cd /harness/src && mkdir -p reports
+              OUT=$(mktemp)
+              HARNESS_OUTPUT_FILE="$OUT" python3 scripts/evidence.py release
+              while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+              # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+              for v in EVIDENCE_JSON; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+            output:
+            - name: EVIDENCE_JSON
+    rollback:
+    - id: bgSwapRollback
+      name: Swap primary and stage services back
+      timeout: 10m
+      template:
+        uses: k8sBlueGreenSwapServicesSelectorsStep
+        with:
+          is_openshift: ${{rollback.data.HARNESS_IS_OPENSHIFT}}
+          stable_service: ${{rollback.data.PLUGIN_STABLE_SERVICE}}
+          stage_service: ${{rollback.data.PLUGIN_STAGE_SERVICE}}
+    on-failure:
+      errors: all
+      action: stage-rollback
+  - id: approve_production
+    name: Release Gate and AI Informed Approval
+    clone:
+      enabled: false
+    steps:
+    - id: release_gate
+      name: OPA Release Gate
+      timeout: 5m
+      policy:
+        sets:
+        - ecommerce_release_gate
+        payload: <+pipeline.stages.deploy_staging.spec.execution.steps.primary_checks.steps.collect_release_evidence.output.outputVariables.EVIDENCE_JSON>
+    - id: auto_approval
+      name: OPA Auto Approval Policy on the AI risk review
+      timeout: 5m
+      on-failure:
+        errors: all
+        action: ignore
+      policy:
+        sets:
+        - ecommerce_auto_approval
+        payload: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.change_risk.output.outputVariables.CHANGE_JSON>
+    - id: approve_prod
+      name: Approve Production Simulation Deploy
+      timeout: 1d
+      if: <+pipeline.stages.approve_production.spec.execution.steps.auto_approval.status> != "SUCCEEDED"
+      approval:
+        uses: harness
+        with:
+          message: |-
+            Human approval needed: the OPA auto-approval policy did not allow an automatic promotion (see its evaluation for the reasons).
+            AI release risk: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.change_risk.output.outputVariables.CHANGE_RISK> (confidence <+pipeline.stages.ci_build_test_secure.spec.execution.steps.change_risk.output.outputVariables.CHANGE_CONFIDENCE>, source <+pipeline.stages.ci_build_test_secure.spec.execution.steps.change_risk.output.outputVariables.CHANGE_SOURCE>): <+pipeline.stages.ci_build_test_secure.spec.execution.steps.change_risk.output.outputVariables.CHANGE_REASON>
+            AI autofix: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.aiAutofix.output.outputVariables.AUTOFIX_STATUS>. AI chart remediation: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.aiManifestRemediation.output.outputVariables.MANIFEST_FIX_STATUS>.
+            Build <+pipeline.sequenceId> (commit <+codebase.commitSha>) to production-sim (simulation, not business production). Coverage: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.COVERAGE>%.
+          user-groups:
+          - _project_all_users
+          approvers-min-count: 1
+          block-executor: false
+          execution-details: true
+          auto-reject: false
+    on-failure:
+      errors: all
+      action: abort
+  - id: deploy_prod_sim
+    name: Deploy to Production Sim Canary
+    service: ecommerce_api
+    environment:
+      id: demo_production_sim
+      deploy-to: k8s_production_sim
+    runtime:
+      kubernetes:
+        connector: k8s_cluster
+        namespace: ecommerce-production-sim
+    clone:
+      enabled: false
+    steps:
+    - group:
+        id: baseline
+        name: Baseline Probe stable version
+        steps:
+        - id: clone
+          name: Clone repo
+          clone:
+            connector: shemer_github_account
+            repo: harness-ecommerce-delivery-demo
+            clonedir: /harness/src
+            ref:
+              type: commit
+              sha: <+codebase.commitSha>
+        - id: baseline_probe
+          name: Baseline Probe
+          run:
+            container:
+              image: python:3.12
+              connector: account.Docker_Hub_Public
+            shell: bash
+            script: |-
+              set -uo pipefail
+              cd /harness/src && mkdir -p reports
+              # Not a smoke test: on the first deployment there is no stable version yet.
+              python3 scripts/probe.py --base http://ecommerce-api --requests 200 --timeout 3 --out reports/probe-baseline.json
+              BASELINE_JSON=$(python3 -c 'import json; print(json.dumps(json.load(open("reports/probe-baseline.json")), separators=(",", ":")))')
+              # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+              for v in BASELINE_JSON; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+              exit 0
+            output:
+            - name: BASELINE_JSON
+    - id: canaryDeploy
+      name: Canary Deploy 50 percent
+      timeout: 10m
+      template:
+        uses: k8sCanaryDeployStep
+        with:
+          skip_dry_run: false
+          instances: 50
+          unit_type: percentage
+    - group:
+        id: canary_checks
+        name: Canary Analysis
+        steps:
+        - id: clone
+          name: Clone repo
+          clone:
+            connector: shemer_github_account
+            repo: harness-ecommerce-delivery-demo
+            clonedir: /harness/src
+            ref:
+              type: commit
+              sha: <+codebase.commitSha>
+        - id: canary_probe
+          name: Canary Traffic Probe
+          run:
+            container:
+              image: python:3.12
+              connector: account.Docker_Hub_Public
+            shell: bash
+            script: |-
+              set -euo pipefail
+              cd /harness/src && mkdir -p reports
+              python3 scripts/probe.py --base http://ecommerce-api --requests 300 --out reports/probe-canary.json
+        - id: canary_evidence
+          name: AI Canary Analysis and Evidence with hard rails
+          run:
+            container:
+              image: python:3.12
+              connector: account.Docker_Hub_Public
+            shell: bash
+            env:
+              BASELINE_JSON: <+pipeline.stages.deploy_prod_sim.spec.execution.steps.baseline.steps.baseline_probe.output.outputVariables.BASELINE_JSON>
+              STAGING_PROBE_JSON: <+pipeline.stages.deploy_staging.spec.execution.steps.primary_checks.steps.smoke_primary.output.outputVariables.STAGING_PROBE_JSON>
+              OPENAI_API_KEY: <+secrets.getValue("openai_key")>
+              OPENAI_MODEL: <+inputs.ai_model>
+            script: |-
+              set -euo pipefail
+              cd /harness/src && mkdir -p reports
+              printf '%s' "$BASELINE_JSON" > reports/probe-baseline.json
+              printf '%s' "$STAGING_PROBE_JSON" > reports/probe-staging.json
+              # First deployment: no stable version answered, so compare with staging.
+              BASE=reports/probe-baseline.json
+              if ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("requests", 0) > d.get("unreachable", 0) else 1)' "$BASE"; then
+                BASE=reports/probe-staging.json
+              fi
+              AI_OUT=$(mktemp)
+              HARNESS_OUTPUT_FILE="$AI_OUT" python3 scripts/ai/ai_decision.py canary-verdict --baseline "$BASE" --canary reports/probe-canary.json
+              while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$AI_OUT"
+              OUT=$(mktemp)
+              HARNESS_OUTPUT_FILE="$OUT" python3 scripts/evidence.py canary --mode ai \
+                --baseline reports/probe-baseline.json \
+                --fallback-baseline reports/probe-staging.json \
+                --canary reports/probe-canary.json \
+                --ai reports/canary-verdict.json
+              while IFS='=' read -r k v; do [ -n "$k" ] && printf -v "$k" '%s' "$v"; done < "$OUT"
+              # v1 reads output variables from $HARNESS_OUTPUT_FILE (v0 reads them from shell variables).
+              for v in AI_VERDICT AI_VERDICT_CONFIDENCE AI_VERDICT_REASON EVIDENCE_JSON; do printf '%s=%s\n' "$v" "${!v-}" >> "$HARNESS_OUTPUT_FILE"; done
+            output:
+            - name: AI_VERDICT
+            - name: AI_VERDICT_CONFIDENCE
+            - name: AI_VERDICT_REASON
+            - name: EVIDENCE_JSON
+    - id: canary_gate
+      name: OPA Canary Gate promote or roll back
+      timeout: 5m
+      policy:
+        sets:
+        - ecommerce_canary_gate
+        payload: <+pipeline.stages.deploy_prod_sim.spec.execution.steps.canary_checks.steps.canary_evidence.output.outputVariables.EVIDENCE_JSON>
+    - id: canaryDelete
+      name: Canary Delete
+      timeout: 10m
+      template:
+        uses: k8sCanaryDeleteStep
+    - id: rollingDeploy
+      name: Full Rolling Deploy
+      timeout: 10m
+      template:
+        uses: k8sRollingDeployStep
+        with:
+          skip_dry_run: false
+          pruning: false
+    - group:
+        id: prod_smoke
+        name: Production Sim Smoke
+        steps:
+        - id: clone
+          name: Clone repo
+          clone:
+            connector: shemer_github_account
+            repo: harness-ecommerce-delivery-demo
+            clonedir: /harness/src
+            ref:
+              type: commit
+              sha: <+codebase.commitSha>
+        - id: smoke_prod_sim
+          name: Smoke Test Production Sim
+          run:
+            container:
+              image: python:3.12
+              connector: account.Docker_Hub_Public
+            shell: bash
+            script: |-
+              cd /harness/src && mkdir -p reports
+              python3 scripts/probe.py --base http://ecommerce-api --requests 6 --require-success
+    rollback:
+    - id: canaryDeleteRollback
+      name: Canary Delete
+      timeout: 10m
+      template:
+        uses: k8sCanaryDeleteStep
+    - id: rollingRollback
+      name: Rolling Rollback
+      timeout: 10m
+      template:
+        uses: k8sRollingRollbackStep
+        with:
+          pruning: false
+    on-failure:
+      errors: all
+      action: stage-rollback
