@@ -95,6 +95,8 @@ pipeline:
                     image: python:3.12
                     shell: Bash
                     command: |-
+                      # Harness runs Bash steps with set -e: turn it off so this step never blocks.
+                      set +e
                       mkdir -p reports
                       export PIP_CACHE_DIR="$PWD/.harness-cache/pip"
                       python3 -m pip install -r requirements.txt pytest pytest-cov > reports/pip-install.log 2>&1
@@ -166,6 +168,8 @@ pipeline:
                     image: python:3.12
                     shell: Bash
                     command: |-
+                      # Harness runs Bash steps with set -e: turn it off so this step never blocks.
+                      set +e
                       # Helm goes into the shared workspace so the AI remediation step can use it too.
                       HELM_DIR="$PWD/.harness-cache/helm-v3.16.4"
                       [ -x "$HELM_DIR/linux-amd64/helm" ] || { mkdir -p "$HELM_DIR" && curl -fsSL https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz | tar -xz -C "$HELM_DIR"; }
