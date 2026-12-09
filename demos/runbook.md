@@ -13,7 +13,7 @@ Step-by-step scripts, one story per pipeline, each with a full reset:
 
 ## 1. Pre-demo checklist
 
-- [x] Local tests, lint, container build and smoke tests pass (`scripts/verify-demo.sh`, 2026-12-08: 56 tests, 98% coverage)
+- [x] Local tests, lint, container build and smoke tests pass (`scripts/verify-demo.sh`, 2026-12-09: 70 tests, 98% coverage)
 - [x] Connectors `shemer_github_account`, `ahemer_ghcr`, `k8s_cluster`, `shemer_OpenAI` pass live tests
 - [x] Demo repo pushed to `origin/main`; the Harness pipelines clone it
 - [x] STO Semgrep step present in both stories; it ran and passed in the story 2 run `wclf5O2YRKKTFEYZ8ugETg`

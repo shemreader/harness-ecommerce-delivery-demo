@@ -218,7 +218,7 @@ decide anything yet.
 
 **Expected results and verification.**
 
-- Lint passes, the tests pass (56 passed, coverage about 95.7%), and the chart check passes.
+- Lint passes, the tests pass (70 passed, coverage about 95.7%), and the chart check passes.
 - Bandit reports B602 (`subprocess call with shell=True`) in `app/demo_ops.py`. Locally
   Bandit rates it high. STO counts it as **critical**.
 - Semgrep reports **2 high** findings on the same code.
@@ -302,7 +302,7 @@ git push
 
 - ruff: `All checks passed!` and `7 files already formatted`.
 - Bandit prints nothing, then `bandit: no findings`.
-- pytest: `56 passed` and `Total coverage: 95.12%`.
+- pytest: `70 passed` and `Total coverage: 95.12%`.
 - `git push` updates `demo/security-finding` on GitHub.
 
 ---

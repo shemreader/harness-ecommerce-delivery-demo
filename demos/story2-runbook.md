@@ -23,25 +23,31 @@ exactly like Story 1.
 - Rehearsed locally on 2026-12-09:
   - The scenario patch makes `test_bulk_discount_applies_at_threshold` and
     `test_promo_and_bulk_stack_on_the_subtotal` fail.
-  - The correct fix makes all 56 tests pass.
+  - The correct fix makes all 70 tests pass.
   - The production-sim quote for $100.00 returns a 500-cent discount.
-- Harness: Story 2 passed end to end on clean `main` on 2026-12-08 (run `wclf5O2YRKKTFEYZ8ugETg`, 11m 27s).
-  - The AI steps ran against OpenAI.
+- Harness: this whole runbook ran end to end on 2026-12-09 (run 8, `I4AioLbuRFuW5H71IDUZ1Q`,
+  21m 57s including 11m 24s waiting for the approval).
+  - The AI autofix returned `applied` with 2 changed lines: exactly `>` back to `>=` in
+    `app/pricing.py`. The blocking test run passed 70 tests.
+  - The auto-approval policy denied as designed, a human approved, the AI canary verdict
+    promoted, and the production-sim quote returned `9500`.
   - The run status was **IgnoreFailed**. That status is expected when the auto-approval policy
     denies, as explained in step 11.
-- **Not yet run in Harness: this scenario through the AI autofix.** The AI output varies from
-  run to run. Rehearse the whole runbook once before the first customer, and read the
+  - The reset below then restored the state checked in step 0.
+- The AI output varies from run to run. Rehearse once before the first customer, and read the
   **"If the AI does something else"** table in step 6.
 
 ## Timing
 
 | Part | Duration |
 |---|---|
-| Whole run | about 12 minutes, plus the approval |
-| CI | about 3 to 4 minutes: it includes three AI calls (autofix, security review, release risk) |
-| Build, push and scan | about 3 minutes |
-| Staging | about 1.5 minutes |
-| Production-sim | about 2.5 minutes |
+| Whole run | about 11 minutes, plus the approval (measured: 10m 33s without the approval) |
+| CI | about 3 minutes: it includes three AI calls (autofix, security review, release risk); measured 2m 48s |
+| OPA publish gate | a few seconds |
+| Build, push and scan | about 4 minutes: the image build runs the test suite again; measured 3m 50s |
+| OPA image gate | a few seconds |
+| Staging | about 1.5 minutes; measured 1m 22s |
+| Production-sim | about 2.5 minutes; measured 2m 17s |
 
 ---
 
@@ -211,7 +217,7 @@ real test gate comes later and is not weakened.
 **What to do.** Open **Initial Test Run non-blocking** and scroll to the end of the log.
 
 **Expected results and verification.** The log shows the two failing tests from step 3 and
-`2 failed, 54 passed`. The step itself is green, because it is non-blocking by design.
+`2 failed, 68 passed`. The step itself is green, because it is non-blocking by design.
 
 ---
 
@@ -235,13 +241,31 @@ Applying a patch decides nothing by itself: the next step does.
 - `AUTOFIX_LINES` is small (about 2).
 - The diagnosis names the bulk-discount threshold comparison.
 
+The log of the verified run:
+
+```text
+Autofix applied to the workspace (2 changed lines): The discount calculation for bulk discounts is not applied correctly when the subtotal is exactly at the threshold.
+output: AUTOFIX_STATUS=applied
+output: AUTOFIX_LINES=2
+---- applied autofix (not in Git: open a pull request with it) ----
+--- a/app/pricing.py
++++ b/app/pricing.py
+-    if subtotal_cents > BULK_THRESHOLD_CENTS:
++    if subtotal_cents >= BULK_THRESHOLD_CENTS:
+```
+
+**How the patch is made.** The model does not write a diff: models often get diff line counts
+and context wrong. It returns a list of edits, each one a piece of text to find and its
+replacement. The script applies an edit only if the text occurs exactly once in an allowed
+source file, and then produces the patch with `git diff`. So the patch always applies.
+
 **If the AI does something else.** All of these are safe, and each one is a talking point:
 
 | `AUTOFIX_STATUS` | What happened | What happens next | What to say |
 |---|---|---|---|
 | `applied` | Expected | Continue with step 7 | |
 | `rejected` | The guardrails refused the patch: it touched a protected path, or it was over 120 lines | The blocking tests fail; the run stops in CI | "The guardrail just did its job: the AI is not allowed to touch tests or config." |
-| `failed` | The patch did not apply cleanly | The blocking tests fail; the run stops in CI | "A bad AI answer cannot get through: the tests decide." |
+| `failed` | An edit did not match: its text was missing, empty or found more than once. Nothing is changed | The blocking tests fail; the run stops in CI | "A bad AI answer cannot get through: the tests decide." |
 | `fallback` | OpenAI was not reachable (key, quota or network) | The blocking tests fail; the run stops in CI, exactly like Story 1 | "Fail-safe: without AI, this is the traditional pipeline." |
 | `idle` | The first test run passed | No fix was needed | Check that `ref` was `demo/build-failure` |
 
@@ -260,7 +284,7 @@ did.
 
 **Expected results and verification.**
 
-- All tests pass (56 passed), including the two that failed in step 5.
+- All tests pass (70 passed), including the two that failed in step 5.
 - Coverage is reported and is above 80%.
 
 ---
@@ -344,6 +368,13 @@ the AI's risk rating, its reason and the autofix status in the approval message.
 
 - The auto-approval policy denies with at least
   **`the image contains an AI autofix that is not in Git yet: a human must approve`**.
+  The verified run logged:
+
+  ```text
+  POLICY: "ecommerce_auto_approval", STATUS: "error", DETAILS: "the image contains an AI autofix that is not in Git yet: a human must approve"
+  Policy step failed
+  ```
+
 - If the AI rated the change high, it also denies with `AI rated the change high risk: ...`.
 - The step failure is **ignored by design**. That is why the final run status is
   **IgnoreFailed** and not Success.
@@ -421,7 +452,7 @@ next action is a pull request with the AI's patch, so Git matches what runs.
 - Production-sim runs the new tag.
 - If you ran the optional part:
   - the diff shows `>` back to `>=`
-  - pytest shows `56 passed`
+  - pytest shows `70 passed`
   - `gh` prints the URL of the draft pull request
 
 ---
