@@ -4,6 +4,13 @@ Status: **mostly verified.** Local checks, the Harness setup and story 2 on `mai
 Story 1 has not been run on the current pipeline version, and the three scenarios have not been
 run through Harness yet. Details below and in `docs/IMPLEMENTATION-REPORT.md`.
 
+## Customer demo runbooks
+
+Step-by-step scripts, one story per pipeline, each with a full reset:
+
+- [story1-runbook.md](story1-runbook.md): Story 1, `security-finding`. OPA blocks a vulnerable commit before an image exists; the fixed commit goes to production-sim.
+- [story2-runbook.md](story2-runbook.md): Story 2, `build-failure`. The AI repairs a pricing bug; the policy still requires a human approval.
+
 ## 1. Pre-demo checklist
 
 - [x] Local tests, lint, container build and smoke tests pass (`scripts/verify-demo.sh`, 2026-12-08: 56 tests, 98% coverage)
