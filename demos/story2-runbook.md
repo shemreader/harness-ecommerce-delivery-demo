@@ -78,10 +78,11 @@ In Harness (project `shemer_test`):
 4. **Pipelines > Ecommerce Story 2 > Executions**: no run is **Running** or **Waiting**.
 5. Open the Story 2 pipeline in Pipeline Studio, and **Project Settings > Policies** in a second tab.
 
-**About the "Autofix Agent" step at the end of the CI stage.** It is a Harness agent step
-that was added in the Harness UI. It is set to branch `main`, and its failures are ignored. It
-is **not part of this story** and its behaviour has not been verified. Skip it in the talk track,
-or disable it in the pipeline before customer sessions.
+**About the removed "Autofix Agent" step.** A Harness Agent step `autofix_agent` was added to
+this pipeline in the Harness UI. It referenced an agent template `autofix` that does not exist
+in `shemer_test`, so Harness refused to start any run of Story 2. The step was removed on
+2026-12-09. The AI autofix of this story is the separate Run step **AI Autofix diagnose and
+patch failing tests**, and it does not depend on that agent.
 
 **Expected results and verification.**
 
@@ -175,7 +176,7 @@ git push -u origin demo/build-failure
 
 - The diff shows `-    if subtotal_cents >= BULK_THRESHOLD_CENTS:` and
   `+    if subtotal_cents > BULK_THRESHOLD_CENTS:`.
-- pytest fails two tests:
+- pytest fails two tests and prints `2 failed, 12 passed`:
 
   ```text
   FAILED tests/unit/test_pricing.py::test_bulk_discount_applies_at_threshold

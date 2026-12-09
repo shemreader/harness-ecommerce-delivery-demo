@@ -22,26 +22,29 @@ thresholds. Every decision is in the audit trail.
   - The scenario patch passes lint and tests (coverage 95.71%).
   - Bandit reports `B602 HIGH` and `B404 LOW` in `app/demo_ops.py`.
   - The fix in step 7 passes ruff, Bandit and the tests (coverage 95.12%).
-- Harness: the full pipeline passed on clean `main` on 2026-12-08 (run `x2hMhWI6QzORHIQpl_S79g`, 9m 35s).
-- **Not yet run in Harness: this scenario.** Rehearse the whole runbook once before the first customer.
+- **Verified in Harness on 2026-12-09, with this runbook's commands:**
+  - Run 1 (`fCYrBnDaRq28of0zWoWSjQ`): stopped at the OPA Publish Gate after 2m 28s, status **Aborted**.
+  - Run 2 (`8hPQGAPjSVG5wAyLM8FiGQ`): **Success** in 8m 54s. Approved, then canary and full
+    rollout. Production-sim served the new tag, and the quote returned 9500.
+  - The reset left only `main`, locally and on GitHub.
 
 ## Timing
 
 | Run | Where it stops | Duration |
 |---|---|---|
-| Run 1 (vulnerable code) | OPA Publish Gate | about 3 minutes |
-| Run 2 (fixed code) | Done: production-sim | about 10 minutes, plus the approval |
+| Run 1 (vulnerable code) | OPA Publish Gate | 2m 28s |
+| Run 2 (fixed code) | Done: production-sim | 8m 54s, plus the approval |
 
-Stage times from the 2026-12-08 run:
+Stage times from run 2:
 
 | Stage | Time |
 |---|---|
-| CI | 2m 25s |
+| CI | 2m 12s |
 | Each OPA gate | 5s |
-| Build, push and scan | 3m |
-| Staging | 1m 27s |
-| Approval stage (without the wait) | 15s |
-| Production-sim | 2m 11s |
+| Build, push and scan | 2m 37s |
+| Staging | 1m 28s |
+| Approval stage (without the wait) | 13s |
+| Production-sim | 2m 8s |
 
 ---
 
@@ -216,10 +219,10 @@ decide anything yet.
 **Expected results and verification.**
 
 - Lint passes, the tests pass (56 passed, coverage about 95.7%), and the chart check passes.
-- Bandit reports **B602, high**: `subprocess call with shell=True` in `app/demo_ops.py`.
-  It also reports B404 (low) for the subprocess import.
-- Semgrep may report the same line. It runs the default ruleset, so this is not guaranteed.
-- In the evidence JSON, `scanners.bandit` has `"high": 1`.
+- Bandit reports B602 (`subprocess call with shell=True`) in `app/demo_ops.py`. Locally
+  Bandit rates it high. STO counts it as **critical**.
+- Semgrep reports **2 high** findings on the same code.
+- In the evidence JSON, `scanners.bandit` has `"critical": 1` and `scanners.semgrep` has `"high": 2`.
 
 ---
 
@@ -246,9 +249,11 @@ changing the code or the policy, and both are reviewed commits.
 
 **Expected results and verification.**
 
-- The policy step fails with the deny message
-  **`bandit found 0 critical and 1 high issues: fix them before release`**.
-- The execution status is **Failed**.
+- The policy step fails with:
+  - **`The following Policy Set was not adhered to: ecommerce security gate`**
+  - the deny details
+    **`bandit found 1 critical and 0 high issues: fix them before release, semgrep found 0 critical and 2 high issues: fix them before release`**
+- The execution status is **Aborted**, not Failed: the gate stage's failure strategy is Abort.
 - **CI Build Push and Image Scan** never started, so no image was pushed.
 - Production-sim still runs the same image tag as in step 0.
 
@@ -312,8 +317,8 @@ deployment. The image tag is the run's sequence number, which is immutable.
 
 1. Run the pipeline again with the same inputs: `ref` = `demo/security-finding`,
    `change_freeze` = `false`.
-2. While CI runs (about 2.5 minutes), show that the Security Tests tab no longer contains the
-   B602 finding.
+2. While CI runs (about 2 minutes), show that the Security Tests tab no longer contains the
+   B602 finding or the Semgrep findings.
 3. Open the **OPA Publish Gate** evaluation: it passes.
 4. In **CI Build Push and Image Scan**:
    1. Show the build step log with the pushed tag.
@@ -489,6 +494,7 @@ The goal: the next customer starts from exactly the state checked in step 0.
 
 ## Known issues
 
-- Both pipelines tag images with their own run sequence number, so run 5 of Story 1 and run 5
-  of Story 2 push the same tag `5` to GHCR. Running pods are not affected. Do not use these
-  tags to compare the two stories.
+- Both pipelines tag images with their own run sequence number, so the same run number in
+  Story 1 and Story 2 pushes the same tag to GHCR.
+  - Seen on 2026-12-09: Story 1 run 3 overwrote the tag `3` pushed earlier by Story 2 run 3.
+  - Running pods are not affected. Do not use these tags to compare the two stories.

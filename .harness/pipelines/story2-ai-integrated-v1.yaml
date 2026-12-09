@@ -12,8 +12,6 @@
 #   - Blue-green swap: v0 skipDryRun has no v1 input. The rollback swap takes the service names
 #     from rollback.data, as in the Harness v1 blue-green example.
 #   - Pipeline variables are v1 inputs (<+inputs.x>). Other expressions are kept as in v0.
-#   - Autofix Agent: v0 Agent step -> v1 "agent:" step. Its settings JSON is passed as "with:"
-#     inputs under the same key names; the v1 input names for this agent are not verified.
 pipeline:
   id: ecommerce_story2_v1
   name: Ecommerce Story 2 - AI Integrated with Policy as Code (v1)
@@ -354,19 +352,6 @@ pipeline:
         - name: CHANGE_SOURCE
         - name: CHANGE_REASON
         - name: CHANGE_JSON
-    - id: autofix_agent
-      name: Autofix Agent
-      on-failure:
-        errors: all
-        action: ignore
-      agent:
-        uses: autofix
-        with:
-          llmConnector: account.harnessAnthropic
-          gitConnector: shemer_github_account
-          repo: harness-ecommerce-delivery-demo
-          branch: main
-          executionId: <+pipeline.executionId>
   - id: publish_gate
     name: OPA Publish Gate
     clone:
