@@ -4,10 +4,11 @@ One application (ecommerce-api), one Helm chart, one Harness project, two pipeli
 
 | | Story 1: Traditional, Policy as Code | Story 2: AI-integrated |
 |---|---|---|
-| Pipeline | `ecommerce_story1_traditional_opa` | `ecommerce_story2_ai_integrated` |
+| Pipeline | `ecommerce_story1` | `ecommerce_story2` |
+| Image tag | `story1-<run>` | `story2-<run>` |
 | Message | Every release decision is codified, tested and auditable | AI handles the judgment calls; policy still has the last word |
 | Who decides | Tests, OPA policies, a human approver | Tests, OPA policies, a human **only when policy says so** |
-| AI in the loop | None | 6 places, each with a fail-safe |
+| AI in the loop | None | 5 places, each with a fail-safe |
 
 The core message of story 2: **AI proposes, policy disposes.** The AI never deploys, approves or
 merges. Its output is evidence for an OPA policy or for the next deterministic step. If the AI
@@ -37,9 +38,8 @@ Story 2 adds, in the same places:
 | Initial tests fail | A rule can say "red", not "why" or "how to fix" | Diagnoses and patches the source (never tests or config) | Blocking test run; guardrails reject protected paths and large patches |
 | Chart check fails | A validator reports a symptom (`missing /ready`) | Reads the chart and the app routes, proposes the fix, proves it with the same validator | A human merges the patch; the blocking check still fails this run |
 | Security scan | Pattern scanners miss logic flaws | OpenAI security scan adds AI findings to STO | OPA security gate. AI findings can only add blockers. |
-| Release risk | Rules count lines and paths, not meaning | Rates the change low / medium / high with a reason | OPA auto-approval policy: low risk, confidence ≥ 0.7, ≤ 80 lines, no protected paths, no AI autofix in the image, live AI verdict. Otherwise a human approves. |
+| Release risk | Rules count lines and paths, not meaning | Rates the change low / medium / high with a reason | OPA auto-approval policy: low or medium risk, confidence ≥ 0.7, ≤ 300 lines, no protected paths (`.harness/`), no AI autofix in the image, live AI verdict. Otherwise a human approves. |
 | Canary analysis | Fixed thresholds are noisy for small samples | Compares canary vs baseline per endpoint and recommends promote / rollback | OPA canary gate with hard rails the AI cannot override (5% errors, 3× p95, 50 requests) |
-| CI failure | Logs are long | CI Failure Check agent explains the root cause | A human |
 
 ## Scenarios
 
@@ -48,9 +48,9 @@ pipeline with `ref` set to that branch. Run `scripts/reset-scenario.sh` afterwar
 
 | Scenario | Story 1 shows | Story 2 shows |
 |---|---|---|
-| Clean `main` | All four gates pass; a human approves; canary passes the fixed thresholds; full rollout | Same gates. AI rates the change. If low risk and the policy agrees: **no human approval needed**. AI canary verdict inside the rails. |
+| Clean `main` | All four gates pass; a human approves; canary passes the fixed thresholds; full rollout | Same gates. AI rates the change. If the risk is low or medium and the policy agrees: **no human approval needed**. AI canary verdict inside the rails. |
 | `build-failure` (pricing bug) | Tests fail; pipeline stops in CI. A developer must fix it. | AI autofix patches `app/pricing.py`; the blocking test run passes. The image now contains a fix that is not in Git yet, so the auto-approval policy **always requires a human** and the approval message shows the autofix status. |
-| `security-finding` (`shell=True`) | Bandit reports B602 HIGH; the OPA publish gate denies; no image is pushed | Same block. The AI scan may add more detail. **The AI cannot unblock it.** |
+| `security-finding` (`shell=True`) | Bandit reports B602 (STO counts it as critical) and Semgrep 2 high findings; the OPA publish gate denies; no image is pushed | Same block. The AI scan may add more detail. **The AI cannot unblock it.** |
 | `deployment-failure` (`/readyz` probe) | Helm chart check fails in CI; nothing is deployed | Chart check fails. AI remediation proposes `readinessPath: /ready`, proves it with the validator, and prints the patch for a pull request. The run still stops. |
 | `change_freeze: true` input | OPA release gate denies production-sim | Same. AI risk does not matter during a freeze. |
 | AI unavailable (remove the `openai_key` value) | n/a | Every AI step reports `source=fallback`; human approval and fixed canary thresholds apply, as in story 1 |
@@ -76,7 +76,7 @@ hard rail. A 20% error rate fails in both, whatever the AI says.
 
 ## Key messages
 
-- Policy as Code turns release rules into versioned, unit-tested code (42 Rego tests here).
+- Policy as Code turns release rules into versioned, unit-tested code (46 Rego tests here).
 - AI goes where a decision needs judgment, not everywhere.
 - AI output is evidence, not authority. Hard rails stay deterministic.
 - Every AI step fails safe to the traditional path.

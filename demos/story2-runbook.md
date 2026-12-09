@@ -326,7 +326,8 @@ only then builds. The image you deploy is the code you tested.
 
 - The autofix step log shows `Applied the autofix that passed the blocking test run:` and a
   diff stat for `app/pricing.py`.
-- The image `ghcr.io/shemreader/ecommerce-api:<run number>` is pushed.
+- The image `ghcr.io/shemreader/ecommerce-api:story2-<run number>` is pushed. The verified run
+  used the older numeric tag `8`.
 - Both gates pass.
 
 ---
@@ -526,7 +527,7 @@ The goal: the next customer starts from exactly the state checked in step 0.
 
 ## Known issues
 
-- Both pipelines tag images with their own run sequence number, so the same tag can be pushed
-  by both pipelines. Running pods are not affected.
+- Images are tagged `story2-<run>` (this pipeline) and `story1-<run>` (Story 1), so the two
+  pipelines never push the same tag. Runs before 2026-12-09 used the bare run number.
 - The auto-approval path without a human (a low-risk change on a branch) is a separate story.
   It is not covered here. On `main` it never applies when the last commit touched `.harness/`.

@@ -45,9 +45,9 @@ Checked live in `shemer_test` on 2026-12-06.
 | Service | `ecommerce_api` | Exists. **Update** to the Helm chart: `.harness/services/ecommerce_api.yaml` | Deploy stages |
 | Environment / infra | `demo_staging` / `k8s_staging` | Exists | Staging |
 | Environment / infra | `demo_production_sim` / `k8s_production_sim` | Exists | Production-sim |
-| Template | `setupPython@1.0.1`, `ca_ci_failure_check@1.0.0` | Exist | CI stage |
+| Template | `setupPython@1.0.1`, `ca_ci_failure_check@1.0.0` | Exist (the story pipelines do not use `ca_ci_failure_check`) | CI stage |
 | Secrets | `shemer_git_token`, `openai_key` | Exist (values not read) | Trivy pull, AI steps |
 | Policies / policy sets | `ecommerce_security_gate`, `ecommerce_release_gate`, `ecommerce_auto_approval`, `ecommerce_canary_gate` | **To create** (`.harness/policies/policy-sets.yaml`) | OPA gates |
-| Pipelines | `ecommerce_story1_traditional_opa`, `ecommerce_story2_ai_integrated` | **To create** | Client demos |
+| Pipelines | `ecommerce_story1`, `ecommerce_story2` (remote, loaded from `main`) | Exist | Client demos |
 | Jira / ServiceNow connectors | none | Not in the account | Replaced by Harness approval |
 

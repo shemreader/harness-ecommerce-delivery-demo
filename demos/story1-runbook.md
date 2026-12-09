@@ -311,7 +311,7 @@ git push
 
 **Explanation.** Same pipeline, same policies, new evidence, new decision. Only now is an
 image built. It is scanned again by Trivy, and the **OPA Image Gate** checks it before any
-deployment. The image tag is the run's sequence number, which is immutable.
+deployment. The image tag is `story1-<run number>`: unique per run, never moved.
 
 **What to do.**
 
@@ -330,7 +330,7 @@ deployment. The image tag is the run's sequence number, which is immutable.
 **Expected results and verification.**
 
 - The publish gate and the image gate pass.
-- The build log shows `ghcr.io/shemreader/ecommerce-api:<run number>`, tagged with the commit SHA too.
+- The build log shows `ghcr.io/shemreader/ecommerce-api:story1-<run number>`, tagged with the commit SHA too.
 - Staging starts automatically.
 
 ---
@@ -492,9 +492,8 @@ The goal: the next customer starts from exactly the state checked in step 0.
      (about 10 minutes).
 5. Run the checks of **step 0** again. The environment is ready for the next customer.
 
-## Known issues
+## Notes
 
-- Both pipelines tag images with their own run sequence number, so the same run number in
-  Story 1 and Story 2 pushes the same tag to GHCR.
-  - Seen on 2026-12-09: Story 1 run 3 overwrote the tag `3` pushed earlier by Story 2 run 3.
-  - Running pods are not affected. Do not use these tags to compare the two stories.
+- Images are tagged `story1-<run>` (this pipeline) and `story2-<run>` (Story 2), so the two
+  pipelines never push the same tag. Until 2026-12-09 both used the bare run number and could
+  overwrite each other's tag: older images in GHCR and older runs still show numeric tags.

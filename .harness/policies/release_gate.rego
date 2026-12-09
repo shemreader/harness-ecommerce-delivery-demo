@@ -36,7 +36,7 @@ deny[msg] {
 
 deny[msg] {
 	not tag_ok
-	msg := sprintf("image tag %v is not immutable: use the pipeline sequence ID or a commit SHA", [object.get(input, ["artifact", "tag"], "missing")])
+	msg := sprintf("image tag %v is not immutable: use story1-<run>, story2-<run>, the pipeline sequence ID or a commit SHA", [object.get(input, ["artifact", "tag"], "missing")])
 }
 
 deny[msg] {
@@ -80,6 +80,11 @@ immutable_tag(tag) {
 
 immutable_tag(tag) {
 	regex.match(`^[0-9a-f]{7,40}$`, tag)
+}
+
+# The story pipelines tag images story1-<run> and story2-<run>: unique per run, never moved.
+immutable_tag(tag) {
+	regex.match(`^story[12]-[0-9]+$`, tag)
 }
 
 coverage_ok {

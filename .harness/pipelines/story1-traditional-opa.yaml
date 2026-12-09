@@ -51,6 +51,10 @@ pipeline:
       type: String
       description: GHCR user for the Trivy image pull
       value: shemreader
+    - name: image_tag
+      type: String
+      description: Image tag of this run. The story prefix keeps the two pipelines from pushing the same tag.
+      value: story1-<+pipeline.sequenceId>
   stages:
     # ------------------------------------------------------------------ CI
     - stage:
@@ -285,7 +289,7 @@ pipeline:
                     connectorRef: ahemer_ghcr
                     repo: ghcr.io/shemreader/ecommerce-api
                     tags:
-                      - <+pipeline.sequenceId>
+                      - <+pipeline.variables.image_tag>
                       - <+codebase.commitSha>
                     caching: false
               - step:
@@ -302,7 +306,7 @@ pipeline:
                     command: |-
                       set -eu
                       mkdir -p reports
-                      IMAGE="ghcr.io/shemreader/ecommerce-api:<+pipeline.sequenceId>"
+                      IMAGE="ghcr.io/shemreader/ecommerce-api:<+pipeline.variables.image_tag>"
                       trivy image --scanners vuln --ignore-unfixed --list-all-pkgs --format json --output reports/trivy.json "$IMAGE"
                       trivy convert --format table --severity CRITICAL,HIGH reports/trivy.json
                       # SBOM (replaces the SCS SBOM step, which this account is not licensed for).
@@ -470,7 +474,7 @@ pipeline:
                           envVariables:
                             TARGET_NAMESPACE: ecommerce-production-sim
                             TARGET_ENV: demo_production_sim
-                            ARTIFACT_TAG: <+pipeline.sequenceId>
+                            ARTIFACT_TAG: <+pipeline.variables.image_tag>
                             ARTIFACT_COMMIT: <+codebase.commitSha>
                             TESTS_PASSED: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.TESTS_PASSED>
                             COVERAGE: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.COVERAGE>
@@ -529,7 +533,7 @@ pipeline:
                   timeout: 1d
                   spec:
                     approvalMessage: |-
-                      Approve promotion of ecommerce-api build <+pipeline.sequenceId> (commit <+codebase.commitSha>) to the production-sim namespace (simulation, not business production).
+                      Approve promotion of ecommerce-api build <+pipeline.variables.image_tag> (commit <+codebase.commitSha>) to the production-sim namespace (simulation, not business production).
                       All OPA gates passed: publish security, image security and release.
                       Staging blue-green and smoke tests passed. Coverage: <+pipeline.stages.ci_build_test_secure.spec.execution.steps.testFinal.output.outputVariables.COVERAGE>%.
                     includePipelineExecutionHistory: true

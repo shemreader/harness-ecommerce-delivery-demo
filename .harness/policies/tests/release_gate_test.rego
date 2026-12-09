@@ -34,6 +34,16 @@ test_sha_tag_passes {
 	count(deny) == 0 with input as inp
 }
 
+test_story_tag_passes {
+	inp := json.patch(good, [{"op": "replace", "path": "/artifact/tag", "value": "story2-8"}])
+	count(deny) == 0 with input as inp
+}
+
+test_other_prefixed_tag_blocks {
+	inp := json.patch(good, [{"op": "replace", "path": "/artifact/tag", "value": "story2-latest"}])
+	count(deny) == 1 with input as inp
+}
+
 test_low_coverage_blocks {
 	inp := json.patch(good, [{"op": "replace", "path": "/tests/coverage", "value": 79.9}])
 	count(deny) == 1 with input as inp

@@ -46,4 +46,5 @@ service:
               spec:
                 connectorRef: ahemer_ghcr
                 imagePath: shemreader/ecommerce-api
-                tag: <+pipeline.sequenceId>
+                # Set by each story pipeline (story1-<run> or story2-<run>).
+                tag: <+pipeline.variables.image_tag>
