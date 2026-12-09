@@ -15,6 +15,10 @@ RUN pip install --no-cache-dir -r requirements-runtime.txt
 
 # ---- test: runs the test suite on the same Python version as runtime ------
 FROM base AS test
+# The AI autofix tests build a real git workspace; git stays out of the runtime image.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY pyproject.toml ./
