@@ -27,6 +27,8 @@ thresholds. Every decision is in the audit trail.
   - Run 2 (`8hPQGAPjSVG5wAyLM8FiGQ`): **Success** in 8m 54s. Approved, then canary and full
     rollout. Production-sim served the new tag, and the quote returned 9500.
   - The reset left only `main`, locally and on GitHub.
+  - Run 4 (`acPit1u2Q_-QlkuvNNQqqA`, clean `main`): **Success** with the new tag `story1-4`;
+    the release gate accepted it.
 
 ## Timing
 
