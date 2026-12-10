@@ -26,7 +26,7 @@ pipeline:
     repo: harness-ecommerce-delivery-demo
     ref:
       type: branch
-      name: ${{ inputs.ref }}
+      name: <+inputs.ref>
   stages:
   - id: ci_scan
     name: CI Test Lint Chart and Scan
@@ -131,22 +131,22 @@ pipeline:
           image: python:3.12
           connector: account.Docker_Hub_Public
         env:
-          SCAN_SEMGREP_CRITICAL: ${{ steps.sast_semgrep.output.outputVariables.CRITICAL }}
-          SCAN_SEMGREP_HIGH: ${{ steps.sast_semgrep.output.outputVariables.HIGH }}
-          SCAN_SEMGREP_MEDIUM: ${{ steps.sast_semgrep.output.outputVariables.MEDIUM }}
-          SCAN_SEMGREP_LOW: ${{ steps.sast_semgrep.output.outputVariables.LOW }}
-          SCAN_GITLEAKS_CRITICAL: ${{ steps.secret_gitleaks.output.outputVariables.CRITICAL }}
-          SCAN_GITLEAKS_HIGH: ${{ steps.secret_gitleaks.output.outputVariables.HIGH }}
-          SCAN_GITLEAKS_MEDIUM: ${{ steps.secret_gitleaks.output.outputVariables.MEDIUM }}
-          SCAN_GITLEAKS_LOW: ${{ steps.secret_gitleaks.output.outputVariables.LOW }}
-          SCAN_BANDIT_CRITICAL: ${{ steps.sast_bandit.output.outputVariables.CRITICAL }}
-          SCAN_BANDIT_HIGH: ${{ steps.sast_bandit.output.outputVariables.HIGH }}
-          SCAN_BANDIT_MEDIUM: ${{ steps.sast_bandit.output.outputVariables.MEDIUM }}
-          SCAN_BANDIT_LOW: ${{ steps.sast_bandit.output.outputVariables.LOW }}
-          SCAN_OSV_CRITICAL: ${{ steps.sca_osv.output.outputVariables.CRITICAL }}
-          SCAN_OSV_HIGH: ${{ steps.sca_osv.output.outputVariables.HIGH }}
-          SCAN_OSV_MEDIUM: ${{ steps.sca_osv.output.outputVariables.MEDIUM }}
-          SCAN_OSV_LOW: ${{ steps.sca_osv.output.outputVariables.LOW }}
+          SCAN_SEMGREP_CRITICAL: <+steps.sast_semgrep.output.outputVariables.CRITICAL>
+          SCAN_SEMGREP_HIGH: <+steps.sast_semgrep.output.outputVariables.HIGH>
+          SCAN_SEMGREP_MEDIUM: <+steps.sast_semgrep.output.outputVariables.MEDIUM>
+          SCAN_SEMGREP_LOW: <+steps.sast_semgrep.output.outputVariables.LOW>
+          SCAN_GITLEAKS_CRITICAL: <+steps.secret_gitleaks.output.outputVariables.CRITICAL>
+          SCAN_GITLEAKS_HIGH: <+steps.secret_gitleaks.output.outputVariables.HIGH>
+          SCAN_GITLEAKS_MEDIUM: <+steps.secret_gitleaks.output.outputVariables.MEDIUM>
+          SCAN_GITLEAKS_LOW: <+steps.secret_gitleaks.output.outputVariables.LOW>
+          SCAN_BANDIT_CRITICAL: <+steps.sast_bandit.output.outputVariables.CRITICAL>
+          SCAN_BANDIT_HIGH: <+steps.sast_bandit.output.outputVariables.HIGH>
+          SCAN_BANDIT_MEDIUM: <+steps.sast_bandit.output.outputVariables.MEDIUM>
+          SCAN_BANDIT_LOW: <+steps.sast_bandit.output.outputVariables.LOW>
+          SCAN_OSV_CRITICAL: <+steps.sca_osv.output.outputVariables.CRITICAL>
+          SCAN_OSV_HIGH: <+steps.sca_osv.output.outputVariables.HIGH>
+          SCAN_OSV_MEDIUM: <+steps.sca_osv.output.outputVariables.MEDIUM>
+          SCAN_OSV_LOW: <+steps.sca_osv.output.outputVariables.LOW>
         script: |-
           set -eu
           OUT=$(mktemp)
@@ -160,7 +160,7 @@ pipeline:
       policy:
         sets:
         - ecommerce_security_gate
-        payload: ${{ steps.collect_publish_evidence.output.outputVariables.EVIDENCE_JSON }}
+        payload: <+steps.collect_publish_evidence.output.outputVariables.EVIDENCE_JSON>
     on-failure:
     - errors:
       - all
@@ -186,7 +186,7 @@ pipeline:
           repo: ghcr.io/shemreader/ecommerce-api
           caching: false
           tags:
-          - ${{ inputs.image_tag }}
+          - <+inputs.image_tag>
     - id: trivy_image_scan
       name: Container Scan and SBOM Trivy
       run:
@@ -195,8 +195,8 @@ pipeline:
           connector: account.Docker_Hub_Public
         env:
           TRIVY_USERNAME: shemreader
-          TRIVY_PASSWORD: ${{ secrets.getValue("shemer_git_token") }}
-          IMAGE_TAG: ${{ inputs.image_tag }}
+          TRIVY_PASSWORD: <+secrets.getValue("shemer_git_token")>
+          IMAGE_TAG: <+inputs.image_tag>
         script: |-
           set -eu
           mkdir -p reports
@@ -224,7 +224,7 @@ pipeline:
       policy:
         sets:
         - ecommerce_security_gate
-        payload: ${{ steps.collect_deploy_evidence.output.outputVariables.EVIDENCE_JSON }}
+        payload: <+steps.collect_deploy_evidence.output.outputVariables.EVIDENCE_JSON>
     on-failure:
     - errors:
       - all
@@ -271,9 +271,9 @@ pipeline:
       template:
         uses: k8sBlueGreenSwapServicesSelectorsStep
         with:
-          stable_service: ${{ stage.steps.k8sBlueGreenDeployStep.output.outputVariables.stableService }}
-          stage_service: ${{ stage.steps.k8sBlueGreenDeployStep.output.outputVariables.stageService }}
-          is_openshift: ${{ stage.steps.k8sBlueGreenDeployStep.output.outputVariables.isOpenshift }}
+          stable_service: <+stage.steps.k8sBlueGreenDeployStep.output.outputVariables.stableService>
+          stage_service: <+stage.steps.k8sBlueGreenDeployStep.output.outputVariables.stageService>
+          is_openshift: <+stage.steps.k8sBlueGreenDeployStep.output.outputVariables.isOpenshift>
     - id: smoke_primary
       name: Smoke Test and Traffic Probe primary service
       run:
@@ -301,15 +301,15 @@ pipeline:
         env:
           TARGET_NAMESPACE: ecommerce-production-sim
           TARGET_ENV: demo_production_sim
-          ARTIFACT_TAG: ${{ inputs.image_tag }}
-          TESTS_PASSED: ${{ pipeline.stages.ci_scan.steps.test_final.output.outputVariables.TESTS_PASSED }}
-          COVERAGE: ${{ pipeline.stages.ci_scan.steps.test_final.output.outputVariables.COVERAGE }}
-          MANIFESTS_PASSED: ${{ pipeline.stages.ci_scan.steps.validate_chart.output.outputVariables.MANIFESTS_PASSED }}
-          PUBLISH_GATE_STATUS: ${{ pipeline.stages.ci_scan.steps.publish_security_gate.status }}
-          DEPLOY_GATE_STATUS: ${{ pipeline.stages.ci_build_push.steps.deploy_security_gate.status }}
-          SMOKE_PASSED: ${{ steps.smoke_primary.output.outputVariables.SMOKE_PASSED }}
-          STAGE_SMOKE_PASSED: ${{ steps.smoke_stage.output.outputVariables.STAGE_SMOKE_PASSED }}
-          FREEZE_ACTIVE: ${{ inputs.change_freeze }}
+          ARTIFACT_TAG: <+inputs.image_tag>
+          TESTS_PASSED: <+pipeline.stages.ci_scan.steps.test_final.output.outputVariables.TESTS_PASSED>
+          COVERAGE: <+pipeline.stages.ci_scan.steps.test_final.output.outputVariables.COVERAGE>
+          MANIFESTS_PASSED: <+pipeline.stages.ci_scan.steps.validate_chart.output.outputVariables.MANIFESTS_PASSED>
+          PUBLISH_GATE_STATUS: <+pipeline.stages.ci_scan.steps.publish_security_gate.status>
+          DEPLOY_GATE_STATUS: <+pipeline.stages.ci_build_push.steps.deploy_security_gate.status>
+          SMOKE_PASSED: <+steps.smoke_primary.output.outputVariables.SMOKE_PASSED>
+          STAGE_SMOKE_PASSED: <+steps.smoke_stage.output.outputVariables.STAGE_SMOKE_PASSED>
+          FREEZE_ACTIVE: <+inputs.change_freeze>
         script: |-
           set -eu
           mkdir -p reports
@@ -328,9 +328,9 @@ pipeline:
           template:
             uses: k8sBlueGreenSwapServicesSelectorsStep
             with:
-              stable_service: ${{ rollback.data.PLUGIN_STABLE_SERVICE }}
-              stage_service: ${{ rollback.data.PLUGIN_STAGE_SERVICE }}
-              is_openshift: ${{ rollback.data.HARNESS_IS_OPENSHIFT }}
+              stable_service: <+rollback.data.PLUGIN_STABLE_SERVICE>
+              stage_service: <+rollback.data.PLUGIN_STAGE_SERVICE>
+              is_openshift: <+rollback.data.HARNESS_IS_OPENSHIFT>
     on-failure:
     - errors:
       - all
@@ -345,7 +345,7 @@ pipeline:
       policy:
         sets:
         - ecommerce_release_gate
-        payload: ${{ pipeline.stages.deploy_staging.steps.collect_release_evidence.output.outputVariables.EVIDENCE_JSON }}
+        payload: <+pipeline.stages.deploy_staging.steps.collect_release_evidence.output.outputVariables.EVIDENCE_JSON>
     - id: approve_prod
       name: Approve Production Simulation Deploy
       timeout: 1d
@@ -353,9 +353,9 @@ pipeline:
         uses: harness
         with:
           message: |-
-            Approve promotion of ecommerce-api build ${{ inputs.image_tag }} to the production-sim namespace (simulation, not business production).
+            Approve promotion of ecommerce-api build <+inputs.image_tag> to the production-sim namespace (simulation, not business production).
             All OPA gates passed: publish security, image security and release.
-            Staging blue-green and smoke tests passed. Coverage: ${{ pipeline.stages.ci_scan.steps.test_final.output.outputVariables.COVERAGE }}%.
+            Staging blue-green and smoke tests passed. Coverage: <+pipeline.stages.ci_scan.steps.test_final.output.outputVariables.COVERAGE>%.
           user-groups:
           - _project_all_users
           approvers-min-count: 1
@@ -425,8 +425,8 @@ pipeline:
           image: python:3.12
           connector: account.Docker_Hub_Public
         env:
-          BASELINE_JSON: ${{ steps.baseline_probe.output.outputVariables.BASELINE_JSON }}
-          STAGING_PROBE_JSON: ${{ pipeline.stages.deploy_staging.steps.smoke_primary.output.outputVariables.STAGING_PROBE_JSON }}
+          BASELINE_JSON: <+steps.baseline_probe.output.outputVariables.BASELINE_JSON>
+          STAGING_PROBE_JSON: <+pipeline.stages.deploy_staging.steps.smoke_primary.output.outputVariables.STAGING_PROBE_JSON>
         script: |-
           set -eu
           mkdir -p reports
@@ -446,14 +446,14 @@ pipeline:
       policy:
         sets:
         - ecommerce_canary_gate
-        payload: ${{ steps.canary_evidence.output.outputVariables.EVIDENCE_JSON }}
+        payload: <+steps.canary_evidence.output.outputVariables.EVIDENCE_JSON>
     - id: k8sCanaryDeleteStep
       name: Canary Delete
       template:
         uses: k8sCanaryDeleteStep
         with:
-          resources: ${{ stage.steps.k8sCanaryDeployStep.output.outputVariables.canaryWorkloads }}
-          is_openshift: ${{ stage.steps.k8sCanaryDeployStep.output.outputVariables.isOpenshift }}
+          resources: <+stage.steps.k8sCanaryDeployStep.output.outputVariables.canaryWorkloads>
+          is_openshift: <+stage.steps.k8sCanaryDeployStep.output.outputVariables.isOpenshift>
     - id: k8sRollingDeployStep
       name: Full Rolling Deploy
       template:
@@ -478,8 +478,8 @@ pipeline:
             uses: k8sCanaryDeleteStep
             with:
               select_delete_resources: resources
-              resources: ${{ rollback.data.PLUGIN_CANARY_WORKLOADS }}
-              is_openshift: ${{ rollback.data.HARNESS_IS_OPENSHIFT }}
+              resources: <+rollback.data.PLUGIN_CANARY_WORKLOADS>
+              is_openshift: <+rollback.data.HARNESS_IS_OPENSHIFT>
         - id: k8sRollingRollbackStep
           name: Rolling Rollback
           template:
