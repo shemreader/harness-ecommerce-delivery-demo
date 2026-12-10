@@ -14,7 +14,7 @@
 #   - Pipeline variables are v1 inputs (<+inputs.x>). Other expressions are kept as in v0.
 pipeline:
   id: ecommerce_story1_v1
-  name: Ecommerce Story 1 - Traditional with Policy as Code (v1)
+  name: Ecommerce Story 1 - Traditional with Policy as Code - V1
   description: 'Deterministic delivery for ecommerce-api: tests, Helm chart checks, STO scans, OPA security, release and canary gates, blue-green staging, human approval, and a canary rollout to production-sim.'
   tags:
     demo: story1-traditional-opa
