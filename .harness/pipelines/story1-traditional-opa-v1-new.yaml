@@ -483,7 +483,7 @@ pipeline:
         - id: k8sRollingRollbackStep
           name: Rolling Rollback
           template:
-            uses: k8sRollingDeployStep
+            uses: k8sRollingRollbackStep
     on-failure:
     - errors:
       - all
