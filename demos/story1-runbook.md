@@ -466,20 +466,25 @@ The goal: the next customer starts from exactly the state checked in step 0.
 2. **Port-forward**: stop it with `Ctrl+C` in the second terminal.
 3. **Git** (local and GitHub). `scripts/reset-scenario.sh` keeps a branch that contains more
    than the seeded commit, and this branch contains the fix from step 7. So the demo branch is
-   deleted explicitly:
+   deleted explicitly. The delete steps run only if the branch still exists, so the block works
+   whether or not an earlier cleanup already removed it:
 
    ```bash
    cd "$REPO"
    git status --short                             # commit or stash anything listed here first
    git checkout main
    git pull --ff-only origin main
-   git push origin --delete demo/security-finding
-   git branch -D demo/security-finding
+   git show-ref --verify --quiet refs/heads/demo/security-finding && git branch -D demo/security-finding
+   git ls-remote --exit-code --heads origin demo/security-finding >/dev/null && git push origin --delete demo/security-finding
    scripts/reset-scenario.sh
    git fetch --prune origin
-   git branch -a                                  # expect: only main and remotes/origin/main
-   git ls-remote --heads origin 'demo/*'          # expect: no output
+   git branch -a                                  # expect: only main and remotes/origin/main, plus any open fix branch
+   git ls-remote --heads origin 'demo/*'          # expect: no output, unless a fix branch is still open
    ```
+
+   A fix branch such as `demo/story1-v1-semgrep-fp` is not removed by the script. Delete it
+   only after it is merged: `git branch -d <name>` locally (git refuses unless it is merged) and
+   `git push origin --delete <name>` on GitHub.
 
 4. **Cluster**: staging and production-sim now run the build from the fixed branch.
    - It behaves like `main`: `app/demo_ops.py` is never imported by the application.
