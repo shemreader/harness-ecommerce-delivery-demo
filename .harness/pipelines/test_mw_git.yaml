@@ -44,6 +44,7 @@ pipeline:
             with:
               connector: account.harnessAnthropic
               max_turns: "40"
+              mcp_servers: "[]"
               budget: "3"
               output: /harness/.aisdlc/plan.md
               prompt: |-
@@ -60,6 +61,7 @@ pipeline:
             with:
               connector: account.harnessAnthropic
               max_turns: "150"
+              mcp_servers: "[]"
               budget: "10"
               prompt: |-
                 You are an implementation agent working in the repository checked out in /harness.
@@ -109,6 +111,7 @@ pipeline:
                         with:
                           connector: account.harnessAnthropic
                           max_turns: "80"
+                          mcp_servers: "[]"
                           budget: "5"
                           prompt: |-
                             You are a repair agent working in the repository checked out in /harness.
