@@ -1,19 +1,23 @@
 pipeline:
   id: test_mw_git
   name: test mw git
-  description: Full AI development cycle that turns an idea into a plan, has Claude implement it, then builds and verifies with up to three automatic fix rounds in a loop.
+  description: "Full AI development cycle that turns an idea into a plan, has Claude\
+    \ implement it, then builds and verifies with up to three automatic fix rounds\
+    \ in a loop."
   tags:
     ai_generated: ""
   inputs:
     idea:
       type: string
       required: true
-      description: Feature idea in plain language that Claude turns into a spec and plan
+      description: Feature idea in plain language that Claude turns into a spec and
+        plan
     build_command:
       type: string
       required: false
       default: make install
-      description: Command that builds the application (default creates .venv and installs dependencies)
+      description: Command that builds the application (default creates .venv and
+        installs dependencies)
     test_command:
       type: string
       required: false
@@ -42,11 +46,6 @@ pipeline:
           template:
             uses: harnessAI
             with:
-              connector: account.harnessAnthropic
-              max_turns: "40"
-              mcp_servers: "[]"
-              budget: "3"
-              output: /harness/.aisdlc/plan.md
               prompt: |-
                 You are a planning agent working in the repository checked out in /harness.
                 Feature idea: ${{ inputs.idea }}
@@ -54,21 +53,24 @@ pipeline:
                 2. Write /harness/.aisdlc/spec.md with the problem, the solution, and acceptance criteria. Base it only on the idea and the repository. Mark anything unknown as "to be defined".
                 3. Write /harness/.aisdlc/plan.md with a numbered work breakdown (task, files, type, size), a test strategy, and risks.
                 Do not change any other file. Do not implement anything.
+              connector: account.harnessAnthropic
+              max_turns: "40"
+              budget: "3"
+              output: /harness/.aisdlc/plan.md
         - id: develop_with_claude
           name: Develop with Claude
           template:
             uses: harnessAI
             with:
-              connector: account.harnessAnthropic
-              max_turns: "150"
-              mcp_servers: "[]"
-              budget: "10"
               prompt: |-
                 You are an implementation agent working in the repository checked out in /harness.
                 Implement the plan in /harness/.aisdlc/plan.md. The spec in /harness/.aisdlc/spec.md gives the acceptance criteria.
                 Rules: follow the existing code conventions, add or update tests for what you change, and make the smallest changes that satisfy the plan.
                 Do not edit the spec or plan files. Do not commit. Leave your changes in the working tree.
                 Build commands for reference: ${{ inputs.build_command }} and ${{ inputs.test_command }}. You may run them to check your work.
+              connector: account.harnessAnthropic
+              max_turns: "150"
+              budget: "10"
         - id: verify_initial
           name: Verify
           run:
@@ -102,21 +104,20 @@ pipeline:
               - id: fix_if_failing
                 name: Fix If Failing
                 group:
-                  if: ${{ steps.check.output.STATUS == "FAIL" }}
+                  if: "${{ steps.check.output.STATUS == \"FAIL\" }}"
                   steps:
                     - id: fix
                       name: Fix
                       template:
                         uses: harnessAI
                         with:
-                          connector: account.harnessAnthropic
-                          max_turns: "80"
-                          mcp_servers: "[]"
-                          budget: "5"
                           prompt: |-
                             You are a repair agent working in the repository checked out in /harness.
                             Read /harness/.harness-loop/verify.log, find the root cause of the build or test failure, and fix the source code. Only change tests if the test itself is wrong. If your earlier edits in this working tree did not solve it, try a different approach.
                             Do not edit /harness/.aisdlc files. Do not commit. Do not run the build; the pipeline reruns it after you finish.
+                          connector: account.harnessAnthropic
+                          max_turns: "80"
+                          budget: "5"
                     - id: reverify
                       name: Reverify
                       run:
