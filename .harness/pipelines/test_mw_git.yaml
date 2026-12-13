@@ -11,12 +11,14 @@ pipeline:
       description: Feature idea in plain language that Claude turns into a spec and plan
     build_command:
       type: string
-      required: true
-      description: Command that builds the application
+      required: false
+      default: make install
+      description: Command that builds the application (default creates .venv and installs dependencies)
     test_command:
       type: string
-      required: true
-      description: Command that runs the unit tests
+      required: false
+      default: make test
+      description: Command that runs the unit tests (default runs pytest in .venv)
   clone:
     enabled: true
     connector: shemer_github_account
