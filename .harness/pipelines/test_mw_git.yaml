@@ -1,0 +1,137 @@
+pipeline:
+  id: test_mw_git
+  name: test mw git
+  description: Full AI development cycle that turns an idea into a plan, has Claude implement it, then builds and verifies with up to three automatic fix rounds in a loop.
+  tags:
+    ai_generated: ""
+  inputs:
+    idea:
+      type: string
+      required: true
+      description: Feature idea in plain language that Claude turns into a spec and plan
+    build_command:
+      type: string
+      required: true
+      description: Command that builds the application
+    test_command:
+      type: string
+      required: true
+      description: Command that runs the unit tests
+  clone:
+    enabled: true
+    connector: shemer_github_account
+    repo: harness-ecommerce-delivery-demo
+    ref:
+      type: branch
+      name: main
+  stages:
+    - id: ai_dev_cycle
+      name: AI Dev Cycle
+      runtime:
+        kubernetes:
+          connector: k8s_cluster
+          namespace: ecommerce-production-sim
+      platform:
+        os: linux
+        arch: amd64
+      steps:
+        - id: idea_to_plan
+          name: Idea to Plan
+          template:
+            uses: harnessAI
+            with:
+              connector: account.harnessAnthropic
+              max_turns: "40"
+              budget: "3"
+              output: /harness/.aisdlc/plan.md
+              prompt: |-
+                You are a planning agent working in the repository checked out in /harness.
+                Feature idea: ${{ inputs.idea }}
+                1. Read the repository to understand its language, structure, and conventions.
+                2. Write /harness/.aisdlc/spec.md with the problem, the solution, and acceptance criteria. Base it only on the idea and the repository. Mark anything unknown as "to be defined".
+                3. Write /harness/.aisdlc/plan.md with a numbered work breakdown (task, files, type, size), a test strategy, and risks.
+                Do not change any other file. Do not implement anything.
+        - id: develop_with_claude
+          name: Develop with Claude
+          template:
+            uses: harnessAI
+            with:
+              connector: account.harnessAnthropic
+              max_turns: "150"
+              budget: "10"
+              prompt: |-
+                You are an implementation agent working in the repository checked out in /harness.
+                Implement the plan in /harness/.aisdlc/plan.md. The spec in /harness/.aisdlc/spec.md gives the acceptance criteria.
+                Rules: follow the existing code conventions, add or update tests for what you change, and make the smallest changes that satisfy the plan.
+                Do not edit the spec or plan files. Do not commit. Leave your changes in the working tree.
+                Build commands for reference: ${{ inputs.build_command }} and ${{ inputs.test_command }}. You may run them to check your work.
+        - id: verify_initial
+          name: Verify
+          run:
+            container:
+              connector: account.Docker_Hub_Public
+              image: python:3.12
+            script: |-
+              set +e
+              mkdir -p /harness/.harness-loop
+              ( ${{ inputs.build_command }} ) > /harness/.harness-loop/verify.log 2>&1 && ( ${{ inputs.test_command }} ) >> /harness/.harness-loop/verify.log 2>&1
+              if [ $? -eq 0 ]; then echo PASS > /harness/.harness-loop/status.txt; else echo FAIL > /harness/.harness-loop/status.txt; fi
+              tail -n 60 /harness/.harness-loop/verify.log
+              cat /harness/.harness-loop/status.txt
+              exit 0
+        - id: fix_loop
+          name: Fix Loop
+          group:
+            strategy:
+              for:
+                iterations: 3
+            steps:
+              - id: check
+                name: Check Status
+                run:
+                  container:
+                    connector: account.Docker_Hub_Public
+                    image: python:3.12
+                  script: export STATUS=$(cat /harness/.harness-loop/status.txt)
+                  output:
+                    - name: STATUS
+              - id: fix_if_failing
+                name: Fix If Failing
+                group:
+                  if: ${{ steps.check.output.STATUS == "FAIL" }}
+                  steps:
+                    - id: fix
+                      name: Fix
+                      template:
+                        uses: harnessAI
+                        with:
+                          connector: account.harnessAnthropic
+                          max_turns: "80"
+                          budget: "5"
+                          prompt: |-
+                            You are a repair agent working in the repository checked out in /harness.
+                            Read /harness/.harness-loop/verify.log, find the root cause of the build or test failure, and fix the source code. Only change tests if the test itself is wrong. If your earlier edits in this working tree did not solve it, try a different approach.
+                            Do not edit /harness/.aisdlc files. Do not commit. Do not run the build; the pipeline reruns it after you finish.
+                    - id: reverify
+                      name: Reverify
+                      run:
+                        container:
+                          connector: account.Docker_Hub_Public
+                          image: python:3.12
+                        script: |-
+                          set +e
+                          ( ${{ inputs.build_command }} ) > /harness/.harness-loop/verify.log 2>&1 && ( ${{ inputs.test_command }} ) >> /harness/.harness-loop/verify.log 2>&1
+                          if [ $? -eq 0 ]; then echo PASS > /harness/.harness-loop/status.txt; else echo FAIL > /harness/.harness-loop/status.txt; fi
+                          tail -n 60 /harness/.harness-loop/verify.log
+                          cat /harness/.harness-loop/status.txt
+                          exit 0
+        - id: final_gate
+          name: Final Gate
+          run:
+            container:
+              connector: account.Docker_Hub_Public
+              image: python:3.12
+            script: |-
+              echo "Final status:"
+              cat /harness/.harness-loop/status.txt
+              [ "$(cat /harness/.harness-loop/status.txt)" = "PASS" ] || { echo "Build and tests still failing after 3 fix rounds"; tail -n 60 /harness/.harness-loop/verify.log; exit 1; }
