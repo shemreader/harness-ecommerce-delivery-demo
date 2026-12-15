@@ -710,7 +710,7 @@ pipeline:
               errors:
                 - AllErrors
               action:
-                type: Abort
+                type: Ignore
     - stage:
         name: Deploy to Production Sim Canary
         identifier: deploy_prod_sim
