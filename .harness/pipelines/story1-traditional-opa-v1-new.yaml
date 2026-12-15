@@ -166,8 +166,10 @@ pipeline:
     - id: ci_scan
       name: CI Test Lint Chart and Scan
       runtime:
-        delegate:
-          - harness-delegate
+        kubernetes:
+          connector: k8s_cluster
+          namespace: harness-delegate-ng
+          automount-service-token: true
       platform:
         os: linux
         arch: amd64
