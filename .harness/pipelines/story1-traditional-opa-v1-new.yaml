@@ -1,9 +1,7 @@
 pipeline:
   id: ecommerce_story1_v1
   name: Ecommerce Story 1 - Traditional with Policy as Code - V1
-  description: "Deterministic delivery for ecommerce-api with tests, chart checks,\
-    \ security scans, OPA gates, blue-green staging, human approval, and a canary\
-    \ rollout to production-sim."
+  description: "Deterministic delivery for ecommerce-api with tests, chart checks, security scans, OPA gates, blue-green staging, human approval, and a canary rollout to production-sim."
   tags:
     ai_generated: ""
   inputs:
@@ -14,8 +12,7 @@ pipeline:
       default: main
     change_freeze:
       type: string
-      description: Simulate a change freeze (true or false). The release gate then
-        blocks production-sim.
+      description: Simulate a change freeze (true or false). The release gate then blocks production-sim.
       required: true
       default: "false"
     image_tag:
@@ -33,8 +30,7 @@ pipeline:
       default: orchestration
       ui:
         component: select
-        tooltip: "Select the scan execution mode - Orchestration runs Semgrep in Harness\
-          \ infrastructure, Manual Upload ingests external scan results."
+        tooltip: "Select the scan execution mode - Orchestration runs Semgrep in Harness infrastructure, Manual Upload ingests external scan results."
     type:
       type: string
       label: Target Type
@@ -56,8 +52,7 @@ pipeline:
       default: orchestration
       ui:
         component: select
-        tooltip: "Select the scan execution mode - Orchestration runs the scan in\
-          \ Harness infrastructure, Ingestion processes external scan results."
+        tooltip: "Select the scan execution mode - Orchestration runs the scan in Harness infrastructure, Ingestion processes external scan results."
     configuration:
       type: string
       label: Scan Configuration
@@ -89,8 +84,7 @@ pipeline:
       default: orchestration
       ui:
         component: select
-        tooltip: "Select the scan execution mode - Orchestration runs the scan in\
-          \ Harness infrastructure, Ingestion processes external scan results"
+        tooltip: "Select the scan execution mode - Orchestration runs the scan in Harness infrastructure, Ingestion processes external scan results"
     configuration_1:
       type: string
       label: Scan Configuration
@@ -122,8 +116,7 @@ pipeline:
       default: orchestration
       ui:
         component: select
-        tooltip: "Select orchestrated scan to run OSV-Scanner in Harness, or manual\
-          \ upload to ingest a results file."
+        tooltip: "Select orchestrated scan to run OSV-Scanner in Harness, or manual upload to ingest a results file."
     configuration_2:
       type: string
       label: Scan Configuration
@@ -158,8 +151,7 @@ pipeline:
       ui:
         component: select
         visible: "${{values.caching == false || has(stage.runtime.ecs)}}"
-        tooltip: Select the build mode. Build and Push builds and pushes to registry.
-          Build Only exports to tarball. Push Only pushes an existing image or tarball.
+        tooltip: Select the build mode. Build and Push builds and pushes to registry. Build Only exports to tarball. Push Only pushes an existing image or tarball.
         allowedValueTypes:
           - fixed
           - runtime
@@ -174,17 +166,15 @@ pipeline:
     - id: ci_scan
       name: CI Test Lint Chart and Scan
       runtime:
-        kubernetes:
-          connector: k8s_cluster
-          namespace: harness-delegate-ng
-          automount-service-token: true
+        delegate:
+          - harness-delegate
       platform:
         os: linux
         arch: amd64
       cache:
         enabled: true
         override: true
-        key: "ecommerce_story1_v1-pip-{{ checksum \"requirements.txt\" }}"
+        key: ecommerce_story1_v1-pip-{{ checksum "requirements.txt" }}
         paths:
           - .harness-cache/pip
       steps:
@@ -256,32 +246,32 @@ pipeline:
                 sto:
                   uses: semgrepStep
                   with:
-                    mode: "${{inputs.mode}}"
-                    type: "${{inputs.type}}"
+                    mode: ${{inputs.mode}}
+                    type: ${{inputs.type}}
               - id: secret_gitleaks
                 name: Secret Scan Gitleaks
                 sto:
                   uses: gitleaksStep
                   with:
-                    mode: "${{inputs.mode_1}}"
-                    configuration: "${{inputs.configuration}}"
-                    type: "${{inputs.type_1}}"
+                    mode: ${{inputs.mode_1}}
+                    configuration: ${{inputs.configuration}}
+                    type: ${{inputs.type_1}}
               - id: sast_bandit
                 name: SAST Bandit
                 sto:
                   uses: banditStep
                   with:
-                    mode: "${{inputs.mode_2}}"
-                    configuration: "${{inputs.configuration_1}}"
-                    type: "${{inputs.type_2}}"
+                    mode: ${{inputs.mode_2}}
+                    configuration: ${{inputs.configuration_1}}
+                    type: ${{inputs.type_2}}
               - id: sca_osv
                 name: SCA OSV Scanner
                 sto:
                   uses: osvStep
                   with:
-                    mode: "${{inputs.mode_3}}"
-                    configuration: "${{inputs.configuration_2}}"
-                    type: "${{inputs.type_3}}"
+                    mode: ${{inputs.mode_3}}
+                    configuration: ${{inputs.configuration_2}}
+                    type: ${{inputs.type_3}}
         - id: collect_publish_evidence
           name: Collect Security Evidence publish gate
           run:
@@ -391,7 +381,7 @@ pipeline:
       name: Deploy to Staging Blue Green
       service:
         items:
-          - ecommerce_api
+          - id: ecommerce_api
       environment:
         items:
           - id: demo_staging
@@ -526,7 +516,7 @@ pipeline:
       name: Deploy to Production Sim Canary
       service:
         items:
-          - ecommerce_api
+          - id: ecommerce_api
       environment:
         items:
           - id: demo_production_sim
