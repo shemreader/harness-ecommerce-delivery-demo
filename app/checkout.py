@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from app.models import CartRequest, CheckoutResult, Quote
+from app.models import CartRequest, CheckoutResult, Quote, dollars
 from app.pricing import quote_cart
 
 
@@ -26,7 +26,7 @@ def simulate_checkout(request: CartRequest) -> CheckoutResult:
     return CheckoutResult(
         order_id=order_id_for(request, quote),
         status="simulated",
-        total_cents=quote.total_cents,
+        total=dollars(quote.total_cents),
         currency=quote.currency,
         simulated=True,
     )

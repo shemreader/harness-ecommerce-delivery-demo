@@ -27,7 +27,8 @@ def test_products_lists_catalog(client):
     assert response.status_code == 200
     skus = {product["sku"] for product in response.json()}
     assert "MUG-CER-01" in skus
-    assert all(product["price_cents"] >= 0 for product in response.json())
+    assert all(product["price"] >= 0 for product in response.json())
+    assert "price_cents" not in response.json()[0]
 
 
 def test_cart_quote_with_promo(client):
@@ -37,9 +38,11 @@ def test_cart_quote_with_promo(client):
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["subtotal_cents"] == 5900
-    assert body["discount_cents"] == 590
-    assert body["total_cents"] == 5310
+    assert body["subtotal"] == 59.0
+    assert body["discount"] == 5.9
+    assert body["total"] == 53.1
+    assert body["lines"][0]["unit_price"] == 59.0
+    assert body["lines"][0]["line_total"] == 59.0
     assert body["currency"] == "USD"
 
 
@@ -92,7 +95,7 @@ def test_checkout_is_simulated(client):
     assert body["status"] == "simulated"
     assert body["simulated"] is True
     assert body["order_id"].startswith("SIM-")
-    assert body["total_cents"] == 3240
+    assert body["total"] == 32.4
 
 
 def test_checkout_unknown_sku_returns_400(client):

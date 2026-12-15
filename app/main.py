@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from app import __version__
 from app.catalog import list_products
 from app.checkout import simulate_checkout
-from app.models import CartRequest, CheckoutResult, Product, Quote
+from app.models import CartRequest, CheckoutResult, ProductOut, QuoteOut
 from app.pricing import CartError, quote_cart
 
 
@@ -84,14 +84,14 @@ def ready() -> dict[str, str]:
     return {"status": "ready"}
 
 
-@app.get("/api/products", response_model=list[Product])
-def products() -> list[Product]:
-    return list_products()
+@app.get("/api/products", response_model=list[ProductOut])
+def products() -> list[ProductOut]:
+    return [ProductOut.from_product(product) for product in list_products()]
 
 
-@app.post("/api/cart/quote", response_model=Quote)
-def cart_quote(request: CartRequest) -> Quote:
-    return quote_cart(request.items, request.promo_code)
+@app.post("/api/cart/quote", response_model=QuoteOut)
+def cart_quote(request: CartRequest) -> QuoteOut:
+    return QuoteOut.from_quote(quote_cart(request.items, request.promo_code))
 
 
 @app.post("/api/checkout", response_model=CheckoutResult)

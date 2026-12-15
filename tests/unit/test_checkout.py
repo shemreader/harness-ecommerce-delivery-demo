@@ -12,7 +12,7 @@ def test_checkout_returns_simulated_result():
     assert result.status == "simulated"
     assert result.simulated is True
     assert result.currency == "USD"
-    assert result.total_cents == 3600
+    assert result.total == 36.0
 
 
 def test_order_id_is_deterministic_for_the_same_cart():

@@ -9,7 +9,7 @@
 | GET | `/health` | Liveness |
 | GET | `/ready` | Readiness |
 | GET | `/api/products` | Static catalog |
-| POST | `/api/cart/quote` | Subtotal, discount and total (integer cents) |
+| POST | `/api/cart/quote` | Subtotal, discount and total (dollars) |
 | POST | `/api/checkout` | Simulated checkout. No charge, no payment provider. |
 
 Pricing rules: promo `DEMO10` takes 10% off. A subtotal of $100.00 or more takes 5% off.

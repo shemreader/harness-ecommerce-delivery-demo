@@ -119,8 +119,8 @@ curl -s -X POST localhost:8080/api/cart/quote \
 **Expected results and verification.**
 
 - `/health` returns `{"status":"ok"}`.
-- The quote for four T-shirts ($100.00) returns `"discount_cents": 500`,
-  `"total_cents": 9500` and the reason `bulk (5% off orders of $100.00 or more)`.
+- The quote for four T-shirts ($100.00) returns `"discount": 5.0`,
+  `"total": 95.0` and the reason `bulk (5% off orders of $100.00 or more)`.
 
 ---
 
@@ -424,7 +424,7 @@ If the gate denies, the stage rolls back automatically.
    curl -s localhost:8080/health
    curl -s -X POST localhost:8080/api/cart/quote \
      -H 'content-type: application/json' \
-     -d '{"items":[{"sku":"TSHIRT-BLK-M","quantity":4}]}' | python3 -m json.tool | grep -E 'discount_cents|total_cents'
+     -d '{"items":[{"sku":"TSHIRT-BLK-M","quantity":4}]}' | python3 -m json.tool | grep -E '"discount"|"total"'
    kubectl -n ecommerce-production-sim get deploy -o 'custom-columns=DEPLOYMENT:.metadata.name,IMAGE:.spec.template.spec.containers[0].image,READY:.status.readyReplicas'
    ```
 
@@ -433,7 +433,7 @@ If the gate denies, the stage rolls back automatically.
 - During the canary, a canary deployment runs the new tag next to the stable one.
 - The canary gate passes.
 - After the rollout, `ecommerce-api` runs the new tag, with all pods ready.
-- `/health` returns `ok`, and the quote still returns `"discount_cents": 500` and `"total_cents": 9500`.
+- `/health` returns `ok`, and the quote still returns `"discount": 5.0` and `"total": 95.0`.
 - The execution status is **Success**.
 
 ---

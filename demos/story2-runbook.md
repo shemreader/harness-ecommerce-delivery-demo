@@ -120,7 +120,7 @@ curl -s -X POST localhost:8080/api/cart/quote \
 
 **Expected results and verification.**
 
-- `"subtotal_cents": 10000`, `"discount_cents": 500` and `"total_cents": 9500`.
+- `"subtotal": 100.0`, `"discount": 5.0` and `"total": 95.0`.
 - The reason is `bulk (5% off orders of $100.00 or more)`.
 
 ---
@@ -427,7 +427,7 @@ next action is a pull request with the AI's patch, so Git matches what runs.
    ```bash
    curl -s -X POST localhost:8080/api/cart/quote \
      -H 'content-type: application/json' \
-     -d '{"items":[{"sku":"TSHIRT-BLK-M","quantity":4}]}' | python3 -m json.tool | grep -E 'discount_cents|total_cents'
+     -d '{"items":[{"sku":"TSHIRT-BLK-M","quantity":4}]}' | python3 -m json.tool | grep -E '"discount"|"total"'
    kubectl -n ecommerce-production-sim get deploy -o 'custom-columns=DEPLOYMENT:.metadata.name,IMAGE:.spec.template.spec.containers[0].image,READY:.status.readyReplicas'
    ```
 
@@ -449,7 +449,7 @@ next action is a pull request with the AI's patch, so Git matches what runs.
 
 **Expected results and verification.**
 
-- The quote returns `"discount_cents": 500` and `"total_cents": 9500`, the same as in step 1.
+- The quote returns `"discount": 5.0` and `"total": 95.0`, the same as in step 1.
 - Production-sim runs the new tag.
 - If you ran the optional part:
   - the diff shows `>` back to `>=`
