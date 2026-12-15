@@ -77,10 +77,13 @@ pipeline:
             container:
               connector: account.Docker_Hub_Public
               image: python:3.12
+            envVariables:
+              BUILD_COMMAND: ${{ inputs.build_command }}
+              TEST_COMMAND: ${{ inputs.test_command }}
             script: |-
               set +e
               mkdir -p /harness/.harness-loop
-              ( ${{ inputs.build_command }} ) > /harness/.harness-loop/verify.log 2>&1 && ( ${{ inputs.test_command }} ) >> /harness/.harness-loop/verify.log 2>&1
+              ( $BUILD_COMMAND ) > /harness/.harness-loop/verify.log 2>&1 && ( $TEST_COMMAND ) >> /harness/.harness-loop/verify.log 2>&1
               if [ $? -eq 0 ]; then echo PASS > /harness/.harness-loop/status.txt; else echo FAIL > /harness/.harness-loop/status.txt; fi
               tail -n 60 /harness/.harness-loop/verify.log
               cat /harness/.harness-loop/status.txt
@@ -124,9 +127,12 @@ pipeline:
                         container:
                           connector: account.Docker_Hub_Public
                           image: python:3.12
+                        envVariables:
+                          BUILD_COMMAND: ${{ inputs.build_command }}
+                          TEST_COMMAND: ${{ inputs.test_command }}
                         script: |-
                           set +e
-                          ( ${{ inputs.build_command }} ) > /harness/.harness-loop/verify.log 2>&1 && ( ${{ inputs.test_command }} ) >> /harness/.harness-loop/verify.log 2>&1
+                          ( $BUILD_COMMAND ) > /harness/.harness-loop/verify.log 2>&1 && ( $TEST_COMMAND ) >> /harness/.harness-loop/verify.log 2>&1
                           if [ $? -eq 0 ]; then echo PASS > /harness/.harness-loop/status.txt; else echo FAIL > /harness/.harness-loop/status.txt; fi
                           tail -n 60 /harness/.harness-loop/verify.log
                           cat /harness/.harness-loop/status.txt
