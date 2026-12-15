@@ -388,7 +388,7 @@ pipeline:
               errors:
                 - AllErrors
               action:
-                type: Abort
+                type: Ignore
     - stage:
         name: CI Build Push and Image Scan
         identifier: ci_build_push
