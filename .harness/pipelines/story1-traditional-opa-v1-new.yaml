@@ -468,7 +468,9 @@ pipeline:
             output:
               - name: EVIDENCE_JSON
       rollback:
-        - group:
+        - id: bg_rollback
+          name: Kubernetes Blue Green Rollback
+          group:
             id: bg_rollback
             name: Kubernetes Blue Green Rollback
             steps:
@@ -615,7 +617,9 @@ pipeline:
               mkdir -p reports
               python3 scripts/probe.py --base http://ecommerce-api --requests 6 --require-success
       rollback:
-        - group:
+        - id: canary_rollback
+          name: Kubernetes Canary Rollback
+          group:
             id: canary_rollback
             name: Kubernetes Canary Rollback
             steps:
