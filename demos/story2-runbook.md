@@ -23,12 +23,12 @@ exactly like Story 1.
 - Rehearsed locally on 2026-12-09:
   - The scenario patch makes `test_bulk_discount_applies_at_threshold` and
     `test_promo_and_bulk_stack_on_the_subtotal` fail.
-  - The correct fix makes all 70 tests pass.
+  - The correct fix makes all 73 tests pass.
   - The production-sim quote for $100.00 returns a 500-cent discount.
 - Harness: this whole runbook ran end to end on 2026-12-09 (run 8, `I4AioLbuRFuW5H71IDUZ1Q`,
   21m 57s including 11m 24s waiting for the approval).
   - The AI autofix returned `applied` with 2 changed lines: exactly `>` back to `>=` in
-    `app/pricing.py`. The blocking test run passed 70 tests.
+    `app/pricing.py`. The blocking test run passed 73 tests.
   - The auto-approval policy denied as designed, a human approved, the AI canary verdict
     promoted, and the production-sim quote returned `9500`.
   - The run status was **IgnoreFailed**. That status is expected when the auto-approval policy
@@ -217,7 +217,7 @@ real test gate comes later and is not weakened.
 **What to do.** Open **Initial Test Run non-blocking** and scroll to the end of the log.
 
 **Expected results and verification.** The log shows the two failing tests from step 3 and
-`2 failed, 68 passed`. The step itself is green, because it is non-blocking by design.
+`2 failed, 71 passed`. The step itself is green, because it is non-blocking by design.
 
 ---
 
@@ -284,7 +284,7 @@ did.
 
 **Expected results and verification.**
 
-- All tests pass (70 passed), including the two that failed in step 5.
+- All tests pass (73 passed), including the two that failed in step 5.
 - Coverage is reported and is above 80%.
 
 ---
@@ -453,7 +453,7 @@ next action is a pull request with the AI's patch, so Git matches what runs.
 - Production-sim runs the new tag.
 - If you ran the optional part:
   - the diff shows `>` back to `>=`
-  - pytest shows `70 passed`
+  - pytest shows `73 passed`
   - `gh` prints the URL of the draft pull request
 
 ---
