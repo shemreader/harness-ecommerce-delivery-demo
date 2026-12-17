@@ -683,10 +683,11 @@ pipeline:
                           - AllErrors
                         action:
                           type: ManualIntervention
-                          timeout: 1d
-                          onTimeout:
-                            action:
-                              type: Abort
+                          spec:
+                            timeout: 1d
+                            onTimeout:
+                              action:
+                                type: Abort
               - step:
                   type: HarnessApproval
                   name: Approve Production Simulation Deploy
