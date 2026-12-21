@@ -1,0 +1,10 @@
+apiVersion: harness.io/v1
+kind: AIAsset
+type: dddd
+identifier: AI_ass
+name: AI ass
+owner: group:account/_account_all_users
+orgIdentifier: default
+projectIdentifier: shemer_test
+spec:
+  lifecycle: production
