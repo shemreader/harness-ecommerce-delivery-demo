@@ -13,6 +13,8 @@ metadata:
     (AI decisions inside OPA gates, blue-green staging, canary production-sim).
   annotations:
     github.com/project-slug: shemreader/harness-ecommerce-delivery-demo
+    harness.io/pipelines: |
+      story2: https://app.harness.io/ng/account/aYEl6CaESQWDP7ydXCsQdg/module/ci/orgs/default/projects/shemer_test/pipelines/ecommerce_story2/
     backstage.io/source-location: url:https://github.com/shemreader/harness-ecommerce-delivery-demo/tree/main
   links:
   - title: Repository
